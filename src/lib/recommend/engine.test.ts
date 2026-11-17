@@ -23,12 +23,19 @@
  * text the adapter's curve reads (a land typed under another type is then no
  * curve card), and a gap weighs by the cards missing, so the template's two
  * 0-mana slots no longer outweigh thirteen empty ones.
+ *
+ * CURVE-GAP amended — lands stay out (the owner's call, "Keep lands out"): a
+ * card the adapter says needs a combo (Magic: a land, told by its primary
+ * type or its type line) is offered only when it completes one with the
+ * list. Its rank and its tournament play alone never offer it, and it is
+ * gone before the tournament read. The pools here are spells for that
+ * reason: a pool of lands would answer nothing.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { findFormat, GAME_ID } from "@/db/seed-data";
 import type { ReadFacts } from "./queries";
-import type { CandidateCard } from "./types";
+import type { CandidateCard, CandidateCombo } from "./types";
 
 const mocks = vi.hoisted(() => ({
   loadCandidatePool: vi.fn(),
@@ -54,7 +61,7 @@ vi.mock("./queries", () => ({
 }));
 vi.mock("@/lib/combos/queries", () => ({ loadCompleteCombos: mocks.loadCompleteCombos }));
 
-const { gatherSignals, recommendForSnapshot, snapshotThemes, POOL_LIMIT } =
+const { gatherSignals, offered, recommendForSnapshot, snapshotThemes, POOL_LIMIT } =
   await import("./engine");
 const { WEIGHTS, popularityScore } = await import("./rank");
 const { THEME_POOL_LIMIT, THEME_POOL_THEMES } = await import("./themes");
@@ -77,12 +84,26 @@ const facts = (name: string, flags: Record<string, unknown> = {}): ReadFacts => 
   flags,
 });
 
+/** One combo a candidate completes with the commander. */
+const combo = (over: Partial<CandidateCombo> = {}): CandidateCombo => ({
+  key: "1-2",
+  withPieces: [{ cardId: LEADER, name: "Test Commander" }],
+  results: ["Infinite mana"],
+  templates: [],
+  popularity: 500,
+  tag: null,
+  relevant: null,
+  pieceCount: 2,
+  usesLeader: true,
+  ...over,
+});
+
 /** 50 candidates by popularity: the 25 best are Game Changers. */
 const POOL: CandidateCard[] = Array.from({ length: 50 }, (_, i) => ({
   id: `20000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
   name: `Card ${String(i + 1).padStart(2, "0")}`,
-  primaryType: "Land", // outside the curve: popularity alone orders them
-  costValue: null,
+  primaryType: "Artifact",
+  costValue: null, // no cost: outside the curve, so popularity alone orders them
   ciMask: 0,
   cheapestUsd: "1.00",
   popularity: i + 1,
@@ -200,7 +221,11 @@ describe("recommendForSnapshot — power first (BRACKET-UP)", () => {
     flags: {},
     ...over,
   });
-  /** 40 plain spells rank first; then two Game Changer lands, then six Game Changer spells. */
+  /**
+   * 40 plain spells rank first; then two Game Changer lands, then six Game
+   * Changer spells. No combo speaks for the lands, so they are not offered
+   * (the last test here gives one a combo).
+   */
   const RANKED: CandidateCard[] = [
     ...Array.from({ length: 40 }, (_, i) =>
       card(i + 1, `Spell ${String(i + 1).padStart(2, "0")}`, {}),
@@ -227,7 +252,7 @@ describe("recommendForSnapshot — power first (BRACKET-UP)", () => {
 
   beforeEach(() => mocks.loadCandidatePool.mockResolvedValue(RANKED));
 
-  it("at a target of 4 the four Game Changers the list needs lead, from past the 25 best, lands passed over; the rest keep their order", async () => {
+  it("at a target of 4 the four Game Changers the list needs lead, from past the 25 best; the rest keep their order", async () => {
     const plain = await recommendForSnapshot(snapshot(), { goals: { targetLevel: 4 } });
     expect(names(plain.recommendations).some((n) => n.startsWith("Changer"))).toBe(false);
     const out = await recommendForSnapshot(snapshot(), {
@@ -267,6 +292,22 @@ describe("recommendForSnapshot — power first (BRACKET-UP)", () => {
     });
     expect(names(two.recommendations).some((n) => n.startsWith("Changer"))).toBe(false);
   });
+
+  it("a Game Changer land a combo speaks for is offered and still never leads: the upgrade pairs by cost", async () => {
+    mocks.loadComboSignals.mockResolvedValue({
+      byCandidate: new Map([[RANKED[40].id, [combo()]]]),
+      truncated: false,
+    });
+    const out = await recommendForSnapshot(snapshot(), {
+      goals: { targetLevel: 4 },
+      powerFirst: true,
+      limit: 50,
+    });
+    const listed = names(out.recommendations);
+    expect(listed.slice(0, 4)).toEqual(["Changer 1", "Changer 2", "Changer 3", "Changer 4"]);
+    expect(listed.indexOf("Changer Land A")).toBeGreaterThanOrEqual(4);
+    expect(listed).not.toContain("Changer Land B");
+  });
 });
 
 describe("recommendForSnapshot — the list's themes (COMMANDER-FIT)", () => {
@@ -280,8 +321,8 @@ describe("recommendForSnapshot — the list's themes (COMMANDER-FIT)", () => {
   const sliver = (n: number, over: Partial<CandidateCard> = {}): CandidateCard => ({
     id: `40000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
     name: `Sliver ${n}`,
-    primaryType: "Land", // outside the curve, like the pool
-    costValue: null,
+    primaryType: "Creature",
+    costValue: null, // outside the curve, like the pool
     ciMask: 0,
     cheapestUsd: "1.00",
     popularity: 60 + n, // past every pool card
@@ -333,6 +374,23 @@ describe("recommendForSnapshot — the list's themes (COMMANDER-FIT)", () => {
     const listed = out.recommendations.map((r) => r.name);
     expect(new Set(listed).size).toBe(listed.length);
     expect(listed.filter((n) => n === POOL[30].name)).toHaveLength(1);
+  });
+
+  it("a land with the theme's creature on its back is left out all the same: only a combo offers a land (CURVE-GAP amended)", async () => {
+    // The themes read no word off a land's face, but they do off the face behind it.
+    const backed = {
+      themeText: "Land // Creature — Sliver",
+      curveText: "Land // Creature — Sliver",
+    };
+    mocks.loadThemeRows.mockResolvedValue([HIVEMIND]);
+    mocks.loadThemeCandidates.mockResolvedValue([
+      sliver(1),
+      sliver(2, { primaryType: "Land", costValue: 0, ...backed }),
+    ]);
+    const out = await recommendForSnapshot(snapshot(false));
+    const listed = out.recommendations.map((r) => r.name);
+    expect(listed[0]).toBe("Sliver 1");
+    expect(listed).not.toContain("Sliver 2");
   });
 
   it("a list read for no theme spends no pool statement and asks for no theme text", async () => {
@@ -611,23 +669,54 @@ describe("recommendForSnapshot — the curve as Suggestions read it (CURVE-GAP)"
     }
   });
 
-  it("a land typed under another type is no curve card: no line, no score for the gap a spell at its cost fills", async () => {
+  it("a land is offered only when a combo with the list speaks for it, and fills no curve gap then either", async () => {
     // The list holds its commander alone: nothing at mana value 0, where the template wants two.
-    mocks.loadCandidatePool.mockResolvedValue([
-      spell(1, "Vault Land", { curveText: "Artifact Land" }),
-      spell(2, "Saga Land", { primaryType: "Enchantment", curveText: "Enchantment Land — Saga" }),
-      spell(3, "Petal", { curveText: "Artifact" }),
-    ]);
+    const plain = spell(1, "Plain Land", { primaryType: "Land", curveText: "Land" });
+    const vault = spell(2, "Vault Land", { curveText: "Artifact Land" });
+    const saga = spell(3, "Saga Land", {
+      primaryType: "Enchantment",
+      curveText: "Enchantment Land — Saga",
+    });
+    const depot = spell(4, "Combo Land", { curveText: "Artifact Land" });
+    const petal = spell(5, "Petal", { curveText: "Artifact" });
+    mocks.loadCandidatePool.mockResolvedValue([plain, vault, saga, depot, petal]);
+    // One land completes a combo with the commander; a card listed with no combo completes none.
+    mocks.loadComboSignals.mockResolvedValue({
+      byCandidate: new Map([
+        [depot.id, [combo()]],
+        [vault.id, []],
+      ]),
+      truncated: false,
+    });
+    // Top-16 lists with this commander run the plain land: that alone offers no land.
+    mocks.loadTournamentSignals.mockResolvedValue({
+      context: { commanderNames: ["Test Commander"], lists: 40, since: null },
+      byCandidate: new Map([[plain.id, { lists: 30, top4: 5 }]]),
+    });
     const out = await recommendForSnapshot(snapshot(false));
-    const byName = new Map(out.recommendations.map((r) => [r.name, r]));
-    expect(curveLine(byName.get("Petal")!)).toBe(
+
+    expect(out.recommendations.map((r) => r.name)).toEqual(["Combo Land", "Petal"]);
+    // The others were gone before the tournament read: it is asked about the offered cards only.
+    expect(mocks.loadTournamentSignals.mock.calls[0][1]).toEqual([depot.id, petal.id]);
+    const [land, spellRow] = out.recommendations;
+    expect(curveLine(spellRow)).toBe(
       "Fills a curve gap: 0 of the template's ~2 nonland cards at mana value 0",
     );
-    expect(curveLine(byName.get("Vault Land")!)).toBeUndefined();
-    expect(curveLine(byName.get("Saga Land")!)).toBeUndefined();
-    expect(byName.get("Vault Land")!.evidence.map((e) => e.source)).toEqual(["edhrec_rank"]);
-    // The spell is the less played of the three and leads them: the gap is its alone.
-    expect(out.recommendations.map((r) => r.name)).toEqual(["Petal", "Vault Land", "Saga Land"]);
+    // The land says its combo and its rank. It is no curve card, typed as an Artifact or not.
+    expect(land.evidence.map((e) => e.source)).toEqual(["edhrec_rank", "spellbook"]);
+    expect(land.evidence[1].with).toEqual([{ cardId: LEADER, name: "Test Commander" }]);
+  });
+
+  it("a card whose back face alone is a land is a spell: offered, and a curve card", async () => {
+    mocks.loadCandidatePool.mockResolvedValue([
+      spell(1, "Stupor", { primaryType: "Instant", costValue: 3, curveText: "Instant // Land" }),
+      spell(2, "Pathway", { primaryType: "Land", costValue: 0, curveText: "Land // Land" }),
+    ]);
+    const out = await recommendForSnapshot(snapshot(false));
+    expect(out.recommendations.map((r) => r.name)).toEqual(["Stupor"]);
+    expect(curveLine(out.recommendations[0])).toBe(
+      "Fills a curve gap: 1 of the template's ~13 nonland cards at mana value 3",
+    );
   });
 
   it("a gap weighs by the cards missing: thirteen short at mana value 2 outweighs two short at 0", async () => {
@@ -647,5 +736,50 @@ describe("recommendForSnapshot — the curve as Suggestions read it (CURVE-GAP)"
       WEIGHTS.curve * (11 / 13) + WEIGHTS.popularity * (popularityScore(2) - popularityScore(1)),
       10,
     );
+  });
+});
+
+describe("offered — what Suggestions may offer (CURVE-GAP amended)", () => {
+  const card = (id: string, over: Partial<CandidateCard> = {}): CandidateCard => ({
+    id,
+    name: id,
+    primaryType: "Artifact",
+    costValue: 2,
+    ciMask: 0,
+    cheapestUsd: null,
+    popularity: null,
+    externalKey: id,
+    flags: {},
+    ...over,
+  });
+  const cards = [
+    card("spell"),
+    card("land", { primaryType: "Land", costValue: 0 }),
+    card("typed-land", { costValue: 0, curveText: "Artifact Land" }),
+    card("combo-land", { primaryType: "Land", costValue: 0 }),
+    card("listed-land", { primaryType: "Land", costValue: 0 }),
+    card("last-spell", { curveText: "Instant // Land" }),
+  ];
+  const combos = new Map<string, CandidateCombo[]>([
+    ["combo-land", [combo()]],
+    ["listed-land", []],
+    ["spell", [combo()]],
+  ]);
+
+  it("Magic: a land stays only with a combo to its name, by either telling of a land; the order is kept", () => {
+    const meta = mtgAdapter.recommend!;
+    expect(offered(meta, cards, combos).map((c) => c.id)).toEqual([
+      "spell",
+      "combo-land",
+      "last-spell",
+    ]);
+    // With no combos at all, no land.
+    expect(offered(meta, cards, new Map()).map((c) => c.id)).toEqual(["spell", "last-spell"]);
+  });
+
+  it("a game that declares no such card offers every candidate, as a copy", () => {
+    const all = offered({}, cards, new Map());
+    expect(all).toEqual(cards);
+    expect(all).not.toBe(cards);
   });
 });

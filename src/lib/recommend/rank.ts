@@ -120,19 +120,31 @@ export const CURVE_CONFIDENCE_FLOOR = 10;
  * the lists built around a subtype (11.1 % and 11.3 % by share), and 5.2 %
  * and 3.5 % on the lists read for no theme (3.1 % and 2.4 %).
  *
+ * The 0.7 lands were fetch and shock lands, nearly all on a tournament
+ * line: they sat just under the rows the overstated gaps had held up, and
+ * nothing here can judge a land. Suggestions now leave a land out unless a
+ * combo with the list speaks for it (the engine's `offered`, the owner's
+ * call on LATER row 487), which is the engine's rule and no part of the
+ * ranker: six land rows are left on the 174 lists, each on a combo line,
+ * with 0.7 0-mana spells per list and five or more of them on 9 lists.
+ *
  * Why the widest bucket. It is the yardstick under which no gap weighs
  * more than it did by share and the widest buckets' weigh the same: the
- * change only takes weight from the small buckets. The whole template (62
- * cards) or no curve at all brings back about as many held-out cards, but
- * the curve is also what keeps a list's rows spells: the most played cards
- * a list does not run are mostly lands, and on the whole precons 2.7 of
- * the 25 rows are lands with every gap a sixty-second and 3.9 with no
- * curve. A smaller yardstick (8 cards) holds the lands to 0.3 of the rows,
- * but weighs a gap in the middle of the curve more than it ever did, and
+ * change only takes weight from the small buckets, and a list with next to
+ * nothing in it is answered as it was. A smaller yardstick (8 cards)
+ * weighs a gap in the middle of the curve more than it ever did, and
  * brings back fewer held-out cards on the typal lists (12.7 % and 13.1 %).
- * The 0.7 lands that are left are fetch and shock lands, nearly all on a
- * tournament line. They were just under the rows the overstated gaps held
- * up, and the ranker has no way to judge a land (LATER row 487).
+ * When it was chosen the curve was also what kept a list's rows spells:
+ * with every gap a sixty-second, or with no curve at all, 2.7 and 3.9 of
+ * the 25 rows were lands. That reason went with the lands. Read again with
+ * them left out, the hold-out likes a weaker curve on the lists read for
+ * no theme (the whole template brings back 5.8 % and 5.1 %, no curve 6.0 %
+ * and 6.0 %, the widest bucket 5.2 % and 3.6 %) and the widest bucket on
+ * the lists built around a card type (10.9 % and 9.5 % against 10.0 % and
+ * 8.2 %), where it also holds the 0-mana spells to one row in 25 against
+ * two. A precon is short of the template only at mana values 0 and 1, so
+ * that yardstick marks down any pull toward the cheap slots, and cannot
+ * set the scale (LATER row 491).
  */
 export type CurveGap = "cards" | "share";
 

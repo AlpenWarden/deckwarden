@@ -25,24 +25,29 @@ import { isLand, mtgCutThemes, mtgThemes } from "./themes";
 export const MTG_CURVE_TEMPLATE: readonly number[] = [2, 8, 13, 13, 10, 7, 5, 4];
 
 /**
- * Nonland cards with a real cost participate in curve logic; cap at 7+.
- *
- * A land is told two ways. By its stored primary type, which every caller
- * holds, and which ingest's precedence gives to another type first: an
- * Artifact Land is an Artifact there, Urza's Saga an Enchantment, Dryad
- * Arbor a Creature, each at mana value 0 (LATER rows 321 and 343: 32 cards
- * on the dev branch, 22 of them with a rank). And by its type line, where a
- * caller hands it over as `curveText` (CURVE-GAP): Suggestions do, for the
- * cards they offer, so a land is never suggested for the two 0-mana slots
- * the template keeps for spells. A caller that hands none over buckets the
- * card by its fields, as before: the list's own count, the Cut Coach, Swap
- * in, Upgrade toward and Autofill still do, like the curve chart beside
- * them. They are one reading of the list and move together (LATER row 488,
- * with row 321).
+ * A land, told two ways (CURVE-GAP). By its stored primary type, which
+ * every caller holds, and which ingest's precedence gives to another type
+ * first: an Artifact Land is an Artifact there, Urza's Saga an Enchantment,
+ * Dryad Arbor a Creature, each at mana value 0 (LATER rows 321 and 343: 32
+ * cards on the dev branch, 22 of them with a rank). And by its type line,
+ * where a caller hands it over as `curveText`: Suggestions do, for the
+ * cards they offer. A caller that hands none over gets the fields' answer,
+ * as before: the list's own count, the Cut Coach, Swap in, Upgrade toward
+ * and Autofill still do, like the curve chart beside them. They are one
+ * reading of the list and move together (LATER row 488, with row 321).
+ */
+export function mtgIsLand(card: CurveCardInput): boolean {
+  return card.primaryType === "Land" || (!!card.curveText && isLand(card.curveText));
+}
+
+/**
+ * Nonland cards with a real cost participate in curve logic; cap at 7+. A
+ * land is never a curve card (`mtgIsLand`): with its type line in hand, not
+ * one typed under another type either, so no land is suggested for the two
+ * 0-mana slots the template keeps for spells.
  */
 export function mtgCurveBucketOf(card: CurveCardInput): number | null {
-  if (card.primaryType === "Land" || card.costValue === null) return null;
-  if (card.curveText && isLand(card.curveText)) return null;
+  if (mtgIsLand(card) || card.costValue === null) return null;
   return Math.min(7, Math.max(0, card.costValue));
 }
 
@@ -376,4 +381,9 @@ export const mtgRecommend: RecommendMeta = {
 
   // Basic lands are never advice (hub staples precedent).
   exclude: [{ jsonbPath: ["type_line"], likePattern: "%Basic%" }],
+
+  // Every other land is advice only for a combo it completes with the list
+  // (the owner's call of 2026-11-17, "Keep lands out"): its rank and its
+  // tournament play say nothing of this list's colors or its land count.
+  needsCombo: mtgIsLand,
 };

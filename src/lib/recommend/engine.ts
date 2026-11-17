@@ -65,6 +65,15 @@
  * type is then no curve card), the ranker for a gap weighed by the cards
  * missing. Both are asks, like the themes: Autofill and Swap Lab make
  * neither, and their pools rank as they did.
+ *
+ * CURVE-GAP amended (the owner's call of 2026-11-17, "Keep lands out"):
+ * `recommendForSnapshot` offers a card the adapter calls `needsCombo`
+ * (Magic: a land) only when it completes a combo with the list (`offered`).
+ * With the curve's overstated gaps gone, the most played cards a list does
+ * not run led some lists, and many of those are lands, which no signal
+ * here can judge: on the 174 precons 129 of the rows were lands, 118 of
+ * them on a tournament line. The rule is applied after the gather, so the
+ * pools, and with them every other card's place, are what they were.
  */
 import type { DeckGoals } from "@/lib/decks/goals";
 import { playableEntries } from "@/lib/decks/playable";
@@ -78,6 +87,7 @@ import type {
   DeckEntry,
   DeckTheme,
   GameAdapter,
+  RecommendMeta,
 } from "@/lib/games/types";
 import {
   applyGoals,
@@ -461,6 +471,26 @@ export async function snapshotThemes(
   );
 }
 
+/**
+ * What Suggestions may offer (CURVE-GAP amended): every candidate, but one
+ * the adapter calls `needsCombo` only when it completes a combo with the
+ * list. Pure, order kept. For such a card (Magic: a land) the adapter says
+ * nothing else here can tell whether this list wants it: its rank and its
+ * tournament play are true of it in any list of these colors, and no land
+ * count or color is read. So no other line offers it, a theme's word on
+ * the face behind a land included. A game that declares no such card
+ * offers every candidate.
+ */
+export function offered(
+  meta: Pick<RecommendMeta, "needsCombo">,
+  candidates: readonly CandidateCard[],
+  combosByCandidate: ReadonlyMap<string, readonly CandidateCombo[]>,
+): CandidateCard[] {
+  const { needsCombo } = meta;
+  if (!needsCombo) return [...candidates];
+  return candidates.filter((c) => !needsCombo(c) || (combosByCandidate.get(c.id)?.length ?? 0) > 0);
+}
+
 export async function recommendForSnapshot(
   snapshot: RecommendSnapshot,
   opts: RecommendOptions = {},
@@ -472,7 +502,7 @@ export async function recommendForSnapshot(
   const limit = Math.min(Math.max(1, opts.limit ?? DEFAULT_LIMIT), MAX_LIMIT);
   const withRead = readable(adapter, snapshot);
   const themes = await snapshotThemes(adapter, snapshot);
-  const [{ candidates, combosByCandidate, combosTruncated }, completeCombos] = await Promise.all([
+  const [gathered, completeCombos] = await Promise.all([
     gatherSignals(snapshot, {
       maxPriceUsd: opts.maxPriceUsd,
       ownedBy: opts.ownedBy,
@@ -481,6 +511,9 @@ export async function recommendForSnapshot(
     }),
     withRead ? loadCompleteCombos(snapshot.entries.map((e) => e.cardId)) : Promise.resolve(null),
   ]);
+  const { combosByCandidate, combosTruncated } = gathered;
+  // A land is offered only for a combo with the list (the owner's call).
+  const candidates = offered(meta, gathered.candidates, combosByCandidate);
 
   // One batched signals read for every candidate from any source; absence
   // (no aggregated lists for this commander set) yields a null context and

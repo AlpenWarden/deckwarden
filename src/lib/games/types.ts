@@ -636,6 +636,20 @@ export interface RecommendMeta {
    * (`attrs->>key NOT LIKE pattern`), so adapters stay SQL-free.
    */
   exclude?: readonly { jsonbPath: [string]; likePattern: string }[];
+  /**
+   * Cards Suggestions offer only when a combo with the list speaks for them
+   * (CURVE-GAP amended, the owner's call of 2026-11-17: "Keep lands out").
+   * MTG: lands. Nothing the ranker reads can judge one, neither the list's
+   * land count nor the colors a land makes, so its rank and its tournament
+   * play never offer it: a combo with the list's own cards is the one
+   * reason a land can carry that is about this list. The card's
+   * `curveText` is handed over where the gather asked for it, so a land
+   * typed under another type is told too. This is Suggestions' rule alone
+   * (the engine's `offered`): Autofill ranks its land pool with the same
+   * ranker, and Swap Lab leaves lands out by its own declaration
+   * (`swap.offers`). Absent = any evidence offers any candidate.
+   */
+  needsCombo?(card: CurveCardInput): boolean;
 }
 
 // ---------------------------------------------------------------------------

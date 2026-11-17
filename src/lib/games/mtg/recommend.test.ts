@@ -7,6 +7,7 @@ import {
   MTG_RANKED_LANDS_BY_COLOR,
   mtgAutofill,
   mtgCurveBucketOf,
+  mtgIsLand,
   mtgRecommend,
   STAPLE_RANK,
   TOURNAMENT_PLAYED_SHARE,
@@ -90,6 +91,54 @@ describe("mtgCurveBucketOf", () => {
     expect(mtgRecommend.curve?.path).toBe("type_line");
     // The same text the themes are words of: one projection's worth of card facts.
     expect(mtgRecommend.curve?.path).toBe(mtgThemes.path);
+  });
+});
+
+describe("mtgIsLand: the card Suggestions offer only for a combo (CURVE-GAP amended)", () => {
+  it("tells a land by its primary type, or by its type line where one is handed over", () => {
+    expect(mtgIsLand({ primaryType: "Land", costValue: 0 })).toBe(true);
+    expect(mtgIsLand({ primaryType: "Land", costValue: 0, curveText: null })).toBe(true);
+    expect(mtgIsLand({ primaryType: "Artifact", costValue: 0, curveText: "Artifact Land" })).toBe(
+      true,
+    );
+    expect(
+      mtgIsLand({
+        primaryType: "Creature",
+        costValue: 0,
+        curveText: "Land Creature — Forest Dryad",
+      }),
+    ).toBe(true);
+    // The front face decides: a spell with a land on its back is a spell.
+    expect(mtgIsLand({ primaryType: "Instant", costValue: 3, curveText: "Instant // Land" })).toBe(
+      false,
+    );
+    expect(
+      mtgIsLand({
+        primaryType: "Land",
+        costValue: 0,
+        curveText: "Land // Legendary Creature — Demon",
+      }),
+    ).toBe(true);
+    // A spell is none, with its text or without, and neither is a card with no cost.
+    expect(mtgIsLand({ primaryType: "Artifact", costValue: 0, curveText: "Artifact" })).toBe(false);
+    expect(mtgIsLand({ primaryType: "Artifact", costValue: 0 })).toBe(false);
+    expect(mtgIsLand({ primaryType: "Creature", costValue: null })).toBe(false);
+  });
+
+  it("is what the adapter declares, and every such card is one the curve leaves out", () => {
+    expect(mtgRecommend.needsCombo).toBe(mtgIsLand);
+    const cards = [
+      { primaryType: "Land", costValue: 0 },
+      { primaryType: "Artifact", costValue: 0, curveText: "Artifact Land" },
+      { primaryType: "Enchantment", costValue: 0, curveText: "Enchantment Land — Urza's Saga" },
+    ];
+    for (const card of cards) {
+      expect(mtgRecommend.needsCombo!(card)).toBe(true);
+      expect(mtgCurveBucketOf(card)).toBeNull();
+    }
+    // The other way does not hold: a costless spell has no bucket and needs no combo.
+    expect(mtgCurveBucketOf({ primaryType: "Creature", costValue: null })).toBeNull();
+    expect(mtgRecommend.needsCombo!({ primaryType: "Creature", costValue: null })).toBe(false);
   });
 });
 

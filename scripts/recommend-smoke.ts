@@ -63,6 +63,12 @@
  * at most two of its 25 rows cost zero mana, where ten did. And a row that
  * is there for its rank and a curve gap scores exactly the rank plus the
  * cards missing over the template's widest bucket.
+ *
+ * CURVE-GAP amended (the owner's call, "Keep lands out"): a land is a row
+ * only where it completes a combo with the list. Peace Offering's curve
+ * sits near the template, so with the 0-mana rows gone ten of its 25 rows
+ * were fetch and shock lands that top-16 lists run; every land among its
+ * rows now carries a Commander Spellbook line, or there is none.
  */
 import { BASE } from "./smoke/guard"; // first import: a non-local BASE_URL exits 1 here
 
@@ -457,6 +463,35 @@ async function main() {
       "a row there for its rank and a curve gap scores the rank plus the cards missing over the widest bucket",
       rankAndCurve.length >= 5 && offBy.length === 0,
       { rows: rankAndCurve.length, offBy: offBy.slice(0, 3) },
+    );
+
+    // --- Lands stay out (CURVE-GAP amended, the owner's call), the draft
+    // route again. This precon's curve sits near the template, so once the
+    // 0-mana rows were gone ten of its 25 rows were lands top-16 lists run.
+    // A land is a row only where a combo with the list speaks for it.
+    const near = await api("GET", "/api/precons/peace_offering_blc");
+    const nearJson = near.json as typeof preconJson;
+    const nearRows = await api("POST", "/api/recommendations", {
+      body: {
+        game: "mtg",
+        format: "commander",
+        leaderIds: nearJson.deck?.leaderIds ?? [],
+        entries: (nearJson.cards ?? [])
+          .filter((c) => c.zone === "main")
+          .map((c) => ({ cardId: c.cardId, qty: c.qty })),
+      },
+    });
+    const nearRecs = (nearRows.json as RecsBody)?.recommendations ?? [];
+    const bareLands = nearRecs.filter(
+      (r) => r.primaryType === "Land" && r.evidence.every((e) => e.source !== "spellbook"),
+    );
+    check(
+      "a land is a row only where a combo with the list speaks for it: a whole list near the template's curve gets spells",
+      near.status === 200 &&
+        nearRows.status === 200 &&
+        nearRecs.length === 25 &&
+        bareLands.length === 0,
+      { precon: near.status, status: nearRows.status, lands: bareLands.map((r) => r.name) },
     );
 
     // --- Goals (Y6a): the deck's own target and budget, off the row --------
