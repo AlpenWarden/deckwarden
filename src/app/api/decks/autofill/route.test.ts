@@ -50,6 +50,10 @@
  * - `ownedOnly` ignores it, and a total that is no amount is a 400.
  *
  * The live half is smoke:autofill's two examples.
+ *
+ * CURVE-GAP: the pools still rank with the curve gap they always had, the
+ * bucket's own share. Suggestions ask the ranker for the cards missing; the
+ * route asks for nothing, so a seed plans the shell it planned.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -61,6 +65,7 @@ import { mtgShellNotes } from "@/lib/games/mtg/brackets";
 import { mtgAutofill } from "@/lib/games/mtg/recommend";
 import { card, type MtgCard } from "@/lib/games/mtg/test-fixtures";
 import type { RateLimit } from "@/lib/rate-limit";
+import { popularityScore, WEIGHTS } from "@/lib/recommend/rank";
 import type { CandidateCard } from "@/lib/recommend/types";
 
 const mocks = vi.hoisted(() => ({
@@ -838,5 +843,29 @@ describe("POST /api/decks/autofill — a deck total (AUTOFILL-TOTAL)", () => {
     expect(mocks.loadEntryFacts).not.toHaveBeenCalled();
     expect(mocks.gatherSignals).not.toHaveBeenCalled();
     expect(mocks.loadFillerRows).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/decks/autofill — the pools' curve gap (CURVE-GAP)", () => {
+  it("is the bucket's own share, as before: with nothing kept, a pick at mana value 0 carries the whole curve weight, like one at 2", async () => {
+    const { body } = await post(BASE);
+    const picks = body.picks as unknown as { cardId: string; group: string; score: number }[];
+    // The planner allots the slots by count already (two at 0, thirteen at 2);
+    // inside a bucket the term is one constant, so it only sets the sampling
+    // weights, and a different constant would sample a different shell.
+    for (const group of ["curve-0", "curve-2"]) {
+      const inGroup = picks.filter((p) => p.group === group && p.cardId !== staple.id);
+      expect(inGroup.length).toBeGreaterThan(0);
+      for (const p of inGroup) {
+        expect(p.score).toBeCloseTo(
+          WEIGHTS.popularity * popularityScore(popularity.get(p.cardId)!) + WEIGHTS.curve,
+          10,
+        );
+      }
+    }
+    // By the cards missing a 0-mana pick would carry 2/13 of that: Suggestions' ask, not this route's.
+    expect(
+      mocks.gatherSignals.mock.calls.every(([, opts]) => opts.includeCurveText === undefined),
+    ).toBe(true);
   });
 });

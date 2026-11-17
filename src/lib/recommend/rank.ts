@@ -21,6 +21,11 @@
  * say the same of any list in these colors. Callers that hand in no themes
  * (Autofill, Swap Lab) get the order they always got: the four older
  * weights keep their ratios, so a list without themes is ranked as before.
+ *
+ * CURVE-GAP: how a curve gap weighs is the caller's ask too (`curveGap`).
+ * Suggestions ask for the cards missing; a caller that asks for nothing
+ * (Autofill's pools) gets the bucket's own share, the gap it always had,
+ * so a seed still plans the shell it planned.
  */
 import type { CurveCardInput, DeckTheme, RecommendMeta } from "@/lib/games/types";
 import { themeConfidence, themeOf, themePull } from "./themes";
@@ -58,6 +63,17 @@ const BEFORE_THEMES = { popularity: 0.3, tournaments: 0.3, combos: 0.25, curve: 
  * even before). .25 takes three quarters of the gain there is (8.4 of 10.9
  * points) and keeps the older signals a third of the list. The 85 lists
  * read for no theme are ranked as before, card for card.
+ *
+ * Read again with the curve gap weighed by the cards missing (CURVE-GAP,
+ * the same lists and seeds), since the weight was set with the 0-mana rows
+ * standing. At .25 Suggestions' 25 rows now bring back 37.1 % and 34.6 % of
+ * the held-out theme cards and 14.1 % and 13.7 % of all the held-out cards,
+ * with the theme on 18.4 and 17.5 rows. .3 brings back 14.2 % and 13.8 %,
+ * .35 14.1 % and 13.8 %, with the theme on 20.8 and 22.7 rows (the second
+ * seed: 20.1 and 21.8); .2 only 11.8 % and 12.1 %. So .25 is no longer
+ * three quarters of the gain but nearly all of it: past it the theme takes
+ * two to four more rows for a tenth of a point. It stays. (The lists read
+ * for no theme move with the curve now, not with this weight.)
  */
 export const THEME_WEIGHT = 0.25;
 
@@ -79,6 +95,60 @@ export const POPULARITY_PIVOT = 2000;
  * vacuous (everything is a gap), so curve evidence degrades to "low".
  */
 export const CURVE_CONFIDENCE_FLOOR = 10;
+
+/**
+ * How a curve gap weighs (CURVE-GAP), in [0, 1] of the curve's seat.
+ *
+ * - "share": the bucket's own shortfall, missing over target — P3.1's
+ *   measure, and what a caller that asks for nothing still gets. A small
+ *   bucket overstates: Magic's template keeps two slots at mana value 0, so
+ *   a list with no 0-mana card read a 100 % gap there, where thirteen cards
+ *   short at mana value 2 reads the same 100 %.
+ * - "cards": the cards missing, against the template's widest bucket. Two
+ *   cards short is the same gap wherever it is, and only the widest bucket,
+ *   empty, is the whole seat; the widest buckets read exactly as they did.
+ *
+ * Measured for Suggestions on the precons (2026-11-16, the dev branch, the
+ * 174 distinct lists whole): by share 4.8 of the 25 rows were 0-mana spells
+ * and 2.2 were lands, nearly all of them lands typed under another type,
+ * which the curve read as spells at mana value 0; 111 lists had five or
+ * more such rows, and the same cards filled them (Lotus Petal on 129 lists,
+ * Chrome Mox on 118, Urza's Saga on 115). By cards: 0.6 and 0.7, five or
+ * more on 21 lists, and one row in all is a land typed under another type,
+ * there for its rank alone. With ten nonland cards held out of each list
+ * (two seeds), Suggestions' 25 rows bring back 14.1 % and 13.7 % of them on
+ * the lists built around a subtype (11.1 % and 11.3 % by share), and 5.2 %
+ * and 3.5 % on the lists read for no theme (3.1 % and 2.4 %).
+ *
+ * Why the widest bucket. It is the yardstick under which no gap weighs
+ * more than it did by share and the widest buckets' weigh the same: the
+ * change only takes weight from the small buckets. The whole template (62
+ * cards) or no curve at all brings back about as many held-out cards, but
+ * the curve is also what keeps a list's rows spells: the most played cards
+ * a list does not run are mostly lands, and on the whole precons 2.7 of
+ * the 25 rows are lands with every gap a sixty-second and 3.9 with no
+ * curve. A smaller yardstick (8 cards) holds the lands to 0.3 of the rows,
+ * but weighs a gap in the middle of the curve more than it ever did, and
+ * brings back fewer held-out cards on the typal lists (12.7 % and 13.1 %).
+ * The 0.7 lands that are left are fetch and shock lands, nearly all on a
+ * tournament line. They were just under the rows the overstated gaps held
+ * up, and the ranker has no way to judge a land (LATER row 487).
+ */
+export type CurveGap = "cards" | "share";
+
+/** A bucket's gap by either measure; 0 = at or over its target, or no target at all. */
+export function curveGap(
+  buckets: readonly number[],
+  idx: number,
+  current: number,
+  by: CurveGap,
+): number {
+  const target = buckets[idx] ?? 0;
+  const missing = Math.max(0, target - current);
+  if (missing === 0) return 0;
+  // missing > 0 means target > 0, and the widest bucket is at least the target.
+  return by === "share" ? missing / target : missing / Math.max(...buckets);
+}
 
 /** Evidence entries per candidate from combos (the count still scores fully). */
 export const COMBO_EVIDENCE_CAP = 3;
@@ -181,6 +251,11 @@ export interface RankInput {
    * list read for none, or a caller that doesn't read them.
    */
   themes?: readonly DeckTheme[];
+  /**
+   * How a curve gap weighs (CURVE-GAP, see CurveGap). Absent = "share", the
+   * gap every caller got before; Suggestions ask for "cards".
+   */
+  curveGap?: CurveGap;
 }
 
 export function rankCandidates(input: RankInput): Recommendation[] {
@@ -268,7 +343,7 @@ export function rankCandidates(input: RankInput): Recommendation[] {
         const idx = Math.min(bucket, meta.curve.buckets.length - 1);
         const target = meta.curve.buckets[idx];
         const current = curveState.counts[idx];
-        const deficit = target > 0 ? Math.max(0, target - current) / target : 0;
+        const deficit = curveGap(meta.curve.buckets, idx, current, input.curveGap ?? "share");
         // A full bucket is no reason to recommend — evidence only for real gaps.
         if (deficit > 0) {
           const { why } = meta.curve.evidence({

@@ -9,6 +9,7 @@ import {
   TOURNAMENT_SHRINK_K,
   WEIGHTS,
   comboScore,
+  curveGap,
   deckCurve,
   popularityScore,
   rankCandidates,
@@ -494,6 +495,136 @@ describe("the list's themes (COMMANDER-FIT)", () => {
       themes: [lion],
     });
     expect(rec.evidence.map((e) => e.source)).toEqual(["test-popularity"]);
+  });
+});
+
+describe("how a curve gap weighs (CURVE-GAP)", () => {
+  /** Two cards short in every bucket of [4, 6, 2]: 2/4, 4/6 and 0/2. */
+  const TWO_SHORT_EACH = [
+    { card: { primaryType: "Unit", costValue: 0 }, qty: 2 },
+    { card: { primaryType: "Unit", costValue: 1 }, qty: 4 },
+    { card: { primaryType: "Resource", costValue: null }, qty: 10 }, // outside the curve
+  ];
+  /** No rank and no combo: a card's score is its curve term and nothing else. */
+  const at = (costValue: number) => candidate({ popularity: null, costValue });
+  const scores = (deckCards: typeof TWO_SHORT_EACH, by?: "cards" | "share") => {
+    const cands = [at(0), at(1), at(2)];
+    const recs = rankCandidates({
+      meta: META,
+      deckCards,
+      candidates: cands,
+      combosByCandidate: new Map(),
+      ...(by ? { curveGap: by } : {}),
+    });
+    return cands.map((c) => recs.find((r) => r.cardId === c.id)?.score ?? 0);
+  };
+
+  it("by the bucket's own share where no caller asks otherwise: two short is half of four, a third of six, all of two", () => {
+    const [zero, one, two] = scores(TWO_SHORT_EACH);
+    expect(zero).toBeCloseTo(WEIGHTS.curve * (2 / 4), 10);
+    expect(one).toBeCloseTo(WEIGHTS.curve * (2 / 6), 10);
+    expect(two).toBeCloseTo(WEIGHTS.curve * 1, 10);
+    // Named, it is the same gap: what every caller got before CURVE-GAP.
+    expect(scores(TWO_SHORT_EACH, "share")).toEqual([zero, one, two]);
+  });
+
+  it("by the cards missing: two short weighs the same in every bucket, against the widest", () => {
+    const [zero, one, two] = scores(TWO_SHORT_EACH, "cards");
+    expect(zero).toBeCloseTo(WEIGHTS.curve * (2 / 6), 10);
+    expect(one).toBeCloseTo(zero, 10);
+    expect(two).toBeCloseTo(zero, 10);
+  });
+
+  it("by the cards missing: the widest bucket, empty, is the whole weight, and a small one, empty, only its cards' worth", () => {
+    const empty = [{ card: { primaryType: "Resource", costValue: null }, qty: 10 }];
+    const [zero, one, two] = scores(empty, "cards");
+    expect(one).toBeCloseTo(WEIGHTS.curve, 10); // 6 of 6
+    expect(zero).toBeCloseTo(WEIGHTS.curve * (4 / 6), 10);
+    expect(two).toBeCloseTo(WEIGHTS.curve * (2 / 6), 10);
+    // By share every empty bucket is the whole weight: the small ones overstate.
+    expect(scores(empty, "share")).toEqual([WEIGHTS.curve, WEIGHTS.curve, WEIGHTS.curve]);
+  });
+
+  it("either way a bucket at or over its target is no gap: no line and no score", () => {
+    for (const by of ["cards", "share"] as const) {
+      const full = candidate({ popularity: 50, costValue: 0 }); // 4/4
+      const [rec] = rankCandidates({
+        meta: META,
+        deckCards: FULLISH_DECK,
+        candidates: [full],
+        combosByCandidate: new Map(),
+        curveGap: by,
+      });
+      expect(rec.evidence.map((e) => e.source)).toEqual(["test-popularity"]);
+      expect(rec.score).toBeCloseTo(WEIGHTS.popularity * popularityScore(50), 10);
+    }
+  });
+
+  it("the evidence line says the same counts either way: only the weight differs", () => {
+    const line = (by: "cards" | "share") =>
+      rankCandidates({
+        meta: META,
+        deckCards: TWO_SHORT_EACH,
+        candidates: [at(0)],
+        combosByCandidate: new Map(),
+        curveGap: by,
+      })[0].evidence;
+    expect(line("cards")).toEqual(line("share"));
+    expect(line("cards")[0].why).toBe("gap at 0: 2/4");
+  });
+
+  it("curveGap: the two measures, and nothing for a bucket that is full, over, or has no target", () => {
+    const buckets = [2, 8, 13, 13, 10, 7, 5, 4];
+    expect(curveGap(buckets, 0, 0, "share")).toBe(1);
+    expect(curveGap(buckets, 0, 0, "cards")).toBeCloseTo(2 / 13, 10);
+    expect(curveGap(buckets, 2, 10, "share")).toBeCloseTo(3 / 13, 10);
+    expect(curveGap(buckets, 2, 10, "cards")).toBeCloseTo(3 / 13, 10); // the widest bucket reads as it did
+    expect(curveGap(buckets, 7, 1, "cards")).toBeCloseTo(3 / 13, 10);
+    expect(curveGap(buckets, 7, 1, "share")).toBeCloseTo(3 / 4, 10);
+    for (const by of ["cards", "share"] as const) {
+      expect(curveGap(buckets, 1, 8, by)).toBe(0);
+      expect(curveGap(buckets, 1, 11, by)).toBe(0);
+      expect(curveGap([0, 3], 0, 0, by)).toBe(0);
+    }
+  });
+
+  it("by the cards missing no gap weighs more than it did by share, and the widest buckets' weigh exactly what they did", () => {
+    // What keeps the change one-sided: it only takes weight from the small buckets.
+    const buckets = [2, 8, 13, 13, 10, 7, 5, 4];
+    for (let idx = 0; idx < buckets.length; idx++) {
+      for (let current = 0; current <= buckets[idx] + 1; current++) {
+        const cards = curveGap(buckets, idx, current, "cards");
+        const share = curveGap(buckets, idx, current, "share");
+        expect(cards).toBeLessThanOrEqual(share);
+        if (buckets[idx] === 13) expect(cards).toBe(share);
+      }
+    }
+  });
+
+  it("a card the adapter's curve text takes out of the curve gets no curve line, whatever its fields say", () => {
+    // A synthetic adapter that reads a text beside the fields, as Magic reads a type line.
+    const meta: RecommendMeta = {
+      ...META,
+      curve: {
+        ...META.curve!,
+        path: "kind",
+        bucketOf: (card) => (card.curveText === "Base" ? null : META.curve!.bucketOf(card)),
+      },
+    };
+    const base = candidate({ popularity: 10, costValue: 1, curveText: "Base" });
+    const unit = candidate({ popularity: 10, costValue: 1, curveText: "Unit" });
+    const bare = candidate({ popularity: 10, costValue: 1 }); // no text handed over: its fields alone
+    const recs = rankCandidates({
+      meta,
+      deckCards: FULLISH_DECK,
+      candidates: [base, unit, bare],
+      combosByCandidate: new Map(),
+    });
+    const sourcesOf = (id: string) =>
+      recs.find((r) => r.cardId === id)!.evidence.map((e) => e.source);
+    expect(sourcesOf(base.id)).toEqual(["test-popularity"]);
+    expect(sourcesOf(unit.id)).toEqual(["test-popularity", "test-curve"]);
+    expect(sourcesOf(bare.id)).toEqual(["test-popularity", "test-curve"]);
   });
 });
 

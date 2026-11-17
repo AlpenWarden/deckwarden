@@ -8,6 +8,7 @@ import {
   attrTextColumn,
   candidateConditions,
   candidatePoolOrder,
+  candidateProjection,
   colorFitCondition,
   flagsColumn,
   identitiesWithin,
@@ -357,6 +358,40 @@ describe("the list's themes (COMMANDER-FIT)", () => {
 
   it("the themes path is a projection, never a condition: it narrows nothing", () => {
     expect(candidateConditions({ ...BASE, themePath: "type_line" })).toHaveLength(
+      candidateConditions(BASE).length,
+    );
+  });
+});
+
+describe("the curve's text (CURVE-GAP)", () => {
+  const dialect = new PgDialect();
+
+  it("rides a candidate row only when the filter asks for it, off the declared path", () => {
+    expect(Object.keys(candidateProjection(undefined, BASE))).not.toContain("curveText");
+    const asked = candidateProjection(undefined, { ...BASE, curvePath: "type_line" });
+    const q = dialect.sqlToQuery(asked.curveText!);
+    expect(q.sql).toBe(`"card_identities"."attrs"->>'type_line'`);
+    expect(q.params).toEqual([]);
+    expect(() => candidateProjection(undefined, { ...BASE, curvePath: "type_line'; --" })).toThrow(
+      /Invalid attrs path/,
+    );
+  });
+
+  it("is its own column beside the themes' text: one asked for does not bring the other", () => {
+    const curveOnly = Object.keys(
+      candidateProjection(undefined, { ...BASE, curvePath: "type_line" }),
+    );
+    expect(curveOnly).toContain("curveText");
+    expect(curveOnly).not.toContain("themeText");
+    const themeOnly = Object.keys(
+      candidateProjection(undefined, { ...BASE, themePath: "type_line" }),
+    );
+    expect(themeOnly).toContain("themeText");
+    expect(themeOnly).not.toContain("curveText");
+  });
+
+  it("the curve path is a projection, never a condition: it narrows nothing", () => {
+    expect(candidateConditions({ ...BASE, curvePath: "type_line" })).toHaveLength(
       candidateConditions(BASE).length,
     );
   });

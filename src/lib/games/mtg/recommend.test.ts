@@ -39,6 +39,58 @@ describe("mtgCurveBucketOf", () => {
     expect(mtgCurveBucketOf({ primaryType: "Sorcery", costValue: 12 })).toBe(7);
     expect(mtgCurveBucketOf({ primaryType: "Instant", costValue: 0 })).toBe(0);
   });
+
+  it("with its type line, a land typed under another type is no curve card (CURVE-GAP)", () => {
+    // The stored primary type of each is not Land (LATER row 321's precedence).
+    const typed: [string, string][] = [
+      ["Artifact", "Artifact Land"],
+      ["Enchantment", "Enchantment Land — Urza's Saga"],
+      ["Creature", "Land Creature — Forest Dryad"],
+      ["Artifact", "Legendary Artifact Land"],
+    ];
+    for (const [primaryType, curveText] of typed) {
+      expect(mtgCurveBucketOf({ primaryType, costValue: 0, curveText })).toBeNull();
+    }
+    // A land by its front face only: a spell with a land on its back is cast at its cost.
+    expect(
+      mtgCurveBucketOf({
+        primaryType: "Creature",
+        costValue: 6,
+        curveText: "Creature — Elf Druid // Land",
+      }),
+    ).toBe(6);
+    expect(
+      mtgCurveBucketOf({
+        primaryType: "Land",
+        costValue: 0,
+        curveText: "Land // Legendary Creature — Demon",
+      }),
+    ).toBeNull();
+    // A spell at mana value 0 stays one, and "Land" inside another word is not the type.
+    expect(mtgCurveBucketOf({ primaryType: "Artifact", costValue: 0, curveText: "Artifact" })).toBe(
+      0,
+    );
+    expect(
+      mtgCurveBucketOf({
+        primaryType: "Creature",
+        costValue: 3,
+        curveText: "Creature — Elf Landfall",
+      }),
+    ).toBe(3);
+  });
+
+  it("without its type line a card is bucketed by its fields alone, as it always was", () => {
+    // What every caller but Suggestions hands over (LATER rows 321 and 343).
+    expect(mtgCurveBucketOf({ primaryType: "Artifact", costValue: 0 })).toBe(0);
+    expect(mtgCurveBucketOf({ primaryType: "Artifact", costValue: 0, curveText: null })).toBe(0);
+    expect(mtgCurveBucketOf({ primaryType: "Enchantment", costValue: 0, curveText: "" })).toBe(0);
+  });
+
+  it("declares the type line as the text it reads", () => {
+    expect(mtgRecommend.curve?.path).toBe("type_line");
+    // The same text the themes are words of: one projection's worth of card facts.
+    expect(mtgRecommend.curve?.path).toBe(mtgThemes.path);
+  });
 });
 
 describe("evidence phrasing (sources named, honesty scoped)", () => {

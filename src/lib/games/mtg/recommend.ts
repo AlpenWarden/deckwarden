@@ -13,7 +13,7 @@
  */
 import type { AutofillMeta, CurveCardInput, RecommendMeta } from "../types";
 import { mtgSwap } from "./swap";
-import { mtgCutThemes, mtgThemes } from "./themes";
+import { isLand, mtgCutThemes, mtgThemes } from "./themes";
 
 /**
  * Editorial nonland target curve, buckets 0–7+ (the analytics histogram
@@ -24,9 +24,25 @@ import { mtgCutThemes, mtgThemes } from "./themes";
  */
 export const MTG_CURVE_TEMPLATE: readonly number[] = [2, 8, 13, 13, 10, 7, 5, 4];
 
-/** Nonland cards with a real cost participate in curve logic; cap at 7+. */
+/**
+ * Nonland cards with a real cost participate in curve logic; cap at 7+.
+ *
+ * A land is told two ways. By its stored primary type, which every caller
+ * holds, and which ingest's precedence gives to another type first: an
+ * Artifact Land is an Artifact there, Urza's Saga an Enchantment, Dryad
+ * Arbor a Creature, each at mana value 0 (LATER rows 321 and 343: 32 cards
+ * on the dev branch, 22 of them with a rank). And by its type line, where a
+ * caller hands it over as `curveText` (CURVE-GAP): Suggestions do, for the
+ * cards they offer, so a land is never suggested for the two 0-mana slots
+ * the template keeps for spells. A caller that hands none over buckets the
+ * card by its fields, as before: the list's own count, the Cut Coach, Swap
+ * in, Upgrade toward and Autofill still do, like the curve chart beside
+ * them. They are one reading of the list and move together (LATER row 488,
+ * with row 321).
+ */
 export function mtgCurveBucketOf(card: CurveCardInput): number | null {
   if (card.primaryType === "Land" || card.costValue === null) return null;
+  if (card.curveText && isLand(card.curveText)) return null;
   return Math.min(7, Math.max(0, card.costValue));
 }
 
@@ -171,6 +187,8 @@ export const mtgRecommend: RecommendMeta = {
   curve: {
     source: "curve-template",
     buckets: MTG_CURVE_TEMPLATE,
+    // The type line, where a caller hands it over: it says a land is one (mtgCurveBucketOf).
+    path: "type_line",
     bucketOf: mtgCurveBucketOf,
     evidence({ bucketLabel, current, target }) {
       return {

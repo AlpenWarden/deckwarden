@@ -58,6 +58,13 @@
  * gather (source D, and each candidate row's text) and to the ranker. Only
  * Suggestions passes them: Autofill and Swap Lab call `gatherSignals` and
  * the ranker without, and get what they got before.
+ *
+ * CURVE-GAP: `recommendForSnapshot` asks the same two for the curve as
+ * Suggestions read it — the gather for each candidate row's text at the
+ * adapter's `curve.path` (Magic's type line: a land typed under another
+ * type is then no curve card), the ranker for a gap weighed by the cards
+ * missing. Both are asks, like the themes: Autofill and Swap Lab make
+ * neither, and their pools rank as they did.
  */
 import type { DeckGoals } from "@/lib/decks/goals";
 import { playableEntries } from "@/lib/decks/playable";
@@ -216,6 +223,13 @@ export interface GatherOptions {
    * text the ranker matches. Absent or empty = no theme source, no text.
    */
   themes?: readonly DeckTheme[];
+  /**
+   * CURVE-GAP — Suggestions' alone: every candidate row carries its text at
+   * the adapter's `curve.path`, which the curve's predicate reads off the
+   * row. Absent = no such text, and a candidate is bucketed by its fields,
+   * as before.
+   */
+  includeCurveText?: boolean;
 }
 
 /** The game's adapter, or undefined for an unknown game id or one without an adapter (azuki). */
@@ -247,6 +261,7 @@ export async function gatherSignals(
   const deckCardIds = [...new Set(snapshot.entries.map((e) => e.cardId))];
   const themes = meta.themes && opts.themes && opts.themes.length > 0 ? opts.themes : [];
   const themePath = themes.length > 0 ? meta.themes?.path : undefined;
+  const curvePath = opts.includeCurveText ? meta.curve?.path : undefined;
 
   const filter: CandidateFilter = {
     gameId: snapshot.gameId,
@@ -259,6 +274,7 @@ export async function gatherSignals(
     scope: opts.scope,
     roles: opts.roles,
     themePath,
+    curvePath,
   };
 
   const [pool, comboSignals, tournamentPool, themePools] = await Promise.all([
@@ -461,6 +477,7 @@ export async function recommendForSnapshot(
       maxPriceUsd: opts.maxPriceUsd,
       ownedBy: opts.ownedBy,
       themes,
+      includeCurveText: true,
     }),
     withRead ? loadCompleteCombos(snapshot.entries.map((e) => e.cardId)) : Promise.resolve(null),
   ]);
@@ -487,6 +504,7 @@ export async function recommendForSnapshot(
     tournamentsByCandidate: tournaments.byCandidate,
     tournamentContext: tournaments.context,
     themes,
+    curveGap: "cards",
   });
   const read =
     completeCombos !== null

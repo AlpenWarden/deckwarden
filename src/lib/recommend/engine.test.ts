@@ -13,11 +13,16 @@
  * COMMANDER-FIT — the list's themes: read first, with ONE statement for the
  * list's own texts, then handed to the gather (a pool per theme, the
  * strongest few, and each candidate row's text) and to the ranker. A list
- * read for no theme spends no pool statement and asks for no text.
+ * read for no theme spends no pool statement and asks for no theme text.
  *
  * OWNED-FILTER — the owned hook: the player's id reaches the filter of every
  * statement that selects candidates, through both entry points (Suggestions'
  * and the gather Autofill calls), and no caller without one names a player.
+ *
+ * CURVE-GAP — the curve as Suggestions read it: every pool is asked for the
+ * text the adapter's curve reads (a land typed under another type is then no
+ * curve card), and a gap weighs by the cards missing, so the template's two
+ * 0-mana slots no longer outweigh thirteen empty ones.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -51,6 +56,7 @@ vi.mock("@/lib/combos/queries", () => ({ loadCompleteCombos: mocks.loadCompleteC
 
 const { gatherSignals, recommendForSnapshot, snapshotThemes, POOL_LIMIT } =
   await import("./engine");
+const { WEIGHTS, popularityScore } = await import("./rank");
 const { THEME_POOL_LIMIT, THEME_POOL_THEMES } = await import("./themes");
 const { mtgAdapter } = await import("@/lib/games/mtg/adapter");
 const { analyzeMtg } = await import("@/lib/games/mtg/analyze");
@@ -329,11 +335,13 @@ describe("recommendForSnapshot — the list's themes (COMMANDER-FIT)", () => {
     expect(listed.filter((n) => n === POOL[30].name)).toHaveLength(1);
   });
 
-  it("a list read for no theme spends no pool statement and asks for no text", async () => {
+  it("a list read for no theme spends no pool statement and asks for no theme text", async () => {
     const out = await recommendForSnapshot(snapshot(false));
     expect(mocks.loadThemeRows).toHaveBeenCalledTimes(1);
     expect(mocks.loadThemeCandidates).not.toHaveBeenCalled();
     expect(mocks.loadCandidatePool.mock.calls[0][0].themePath).toBeUndefined();
+    // The curve's text is its own ask, themes or none (CURVE-GAP).
+    expect(mocks.loadCandidatePool.mock.calls[0][0].curvePath).toBe("type_line");
     expect(out.recommendations.map((r) => r.name)).toEqual(POOL.slice(0, 25).map((c) => c.name));
   });
 
@@ -558,5 +566,86 @@ describe("DECK-FACTS — the type tile prints the count a Suggestions row prints
     const themes = await serverRead([edgar], main);
     expect(themes[0]).toMatchObject({ word: "Vampire", count: 5, namedBy: "Edgar Markov" });
     expect(tile([edgar], main)).toMatchObject({ title: "Vampire cards", value: "5 of 5" });
+  });
+});
+
+describe("recommendForSnapshot — the curve as Suggestions read it (CURVE-GAP)", () => {
+  const spell = (n: number, name: string, over: Partial<CandidateCard>): CandidateCard => ({
+    id: `60000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+    name,
+    primaryType: "Artifact",
+    costValue: 0,
+    ciMask: 0,
+    cheapestUsd: "1.00",
+    popularity: n,
+    externalKey: `oracle-curve-${n}`,
+    flags: {},
+    ...over,
+  });
+  const curveLine = (r: { evidence: { source: string; why: string }[] }) =>
+    r.evidence.find((e) => e.source === "curve-template")?.why;
+
+  it("asks every source for the curve's text: the pool, the tournament cards, a theme's pool and the combo rows", async () => {
+    mocks.loadThemeRows.mockResolvedValue([
+      {
+        id: LEADER,
+        name: "Test Hivemind",
+        text: "Legendary Creature — Sliver",
+        rules: "Slivers you control have flying.",
+      },
+    ]);
+    mocks.loadComboSignals.mockResolvedValue({
+      byCandidate: new Map([["70000000-0000-4000-8000-000000000001", []]]),
+      truncated: false,
+    });
+    await recommendForSnapshot(snapshot(false));
+    expect(mtgAdapter.recommend!.curve!.path).toBe("type_line");
+    for (const load of [
+      mocks.loadCandidatePool,
+      mocks.loadTournamentCandidates,
+      mocks.loadThemeCandidates,
+      mocks.loadCandidateRows,
+    ]) {
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(load.mock.calls[0][0].curvePath).toBe("type_line");
+    }
+  });
+
+  it("a land typed under another type is no curve card: no line, no score for the gap a spell at its cost fills", async () => {
+    // The list holds its commander alone: nothing at mana value 0, where the template wants two.
+    mocks.loadCandidatePool.mockResolvedValue([
+      spell(1, "Vault Land", { curveText: "Artifact Land" }),
+      spell(2, "Saga Land", { primaryType: "Enchantment", curveText: "Enchantment Land — Saga" }),
+      spell(3, "Petal", { curveText: "Artifact" }),
+    ]);
+    const out = await recommendForSnapshot(snapshot(false));
+    const byName = new Map(out.recommendations.map((r) => [r.name, r]));
+    expect(curveLine(byName.get("Petal")!)).toBe(
+      "Fills a curve gap: 0 of the template's ~2 nonland cards at mana value 0",
+    );
+    expect(curveLine(byName.get("Vault Land")!)).toBeUndefined();
+    expect(curveLine(byName.get("Saga Land")!)).toBeUndefined();
+    expect(byName.get("Vault Land")!.evidence.map((e) => e.source)).toEqual(["edhrec_rank"]);
+    // The spell is the less played of the three and leads them: the gap is its alone.
+    expect(out.recommendations.map((r) => r.name)).toEqual(["Petal", "Vault Land", "Saga Land"]);
+  });
+
+  it("a gap weighs by the cards missing: thirteen short at mana value 2 outweighs two short at 0", async () => {
+    // By the bucket's own share both would be a whole gap, and the more played card would lead.
+    mocks.loadCandidatePool.mockResolvedValue([
+      spell(1, "Zero Drop", { curveText: "Artifact" }),
+      spell(2, "Two Drop", { costValue: 2, curveText: "Artifact" }),
+    ]);
+    const out = await recommendForSnapshot(snapshot(false));
+    expect(out.recommendations.map((r) => r.name)).toEqual(["Two Drop", "Zero Drop"]);
+    const [two, zero] = out.recommendations;
+    expect(curveLine(two)).toBe(
+      "Fills a curve gap: 0 of the template's ~13 nonland cards at mana value 2",
+    );
+    // Both say their counts; the weights are 13 of 13 and 2 of 13 of the curve's seat.
+    expect(two.score - zero.score).toBeCloseTo(
+      WEIGHTS.curve * (11 / 13) + WEIGHTS.popularity * (popularityScore(2) - popularityScore(1)),
+      10,
+    );
   });
 });

@@ -70,6 +70,13 @@ export interface CandidateCard {
    * only when the gather read themes from the list; null = it holds none.
    */
   themeText?: string | null;
+  /**
+   * The card's text at the adapter's `curve.path` (CURVE-GAP) — present only
+   * when the gather was asked for it (Suggestions); null = it holds none.
+   * The curve's predicate reads it off the row: absent, the card is bucketed
+   * by its fields alone.
+   */
+  curveText?: string | null;
 }
 
 /** One combo a candidate would complete the card requirements of. */

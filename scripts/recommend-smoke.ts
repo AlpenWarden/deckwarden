@@ -56,8 +56,18 @@
  * type — gets Vampires, each row leading with the list's own line and
  * carrying the older evidence after it; the Talrand fixture names no type
  * and no row of its deck carries the line.
+ *
+ * CURVE-GAP: the curve as Suggestions read it, through the draft route
+ * again. A whole precon with nothing at mana value 0 (Plunder the Graves,
+ * read off the precons route) is short two cards there, not a whole gap:
+ * at most two of its 25 rows cost zero mana, where ten did. And a row that
+ * is there for its rank and a curve gap scores exactly the rank plus the
+ * cards missing over the template's widest bucket.
  */
 import { BASE } from "./smoke/guard"; // first import: a non-local BASE_URL exits 1 here
+
+import { getAdapter } from "../src/lib/games/registry";
+import { popularityScore, WEIGHTS } from "../src/lib/recommend/rank";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
@@ -119,6 +129,8 @@ interface Conflict {
 interface Rec {
   cardId: string;
   name: string;
+  primaryType: string | null;
+  costValue: number | null;
   ciMask: number;
   cheapestUsd: string | null;
   score: number;
@@ -394,6 +406,57 @@ async function main() {
     check(
       "a commander that names no type → no theme line on any row (honest absence)",
       recs.length > 0 && recs.every((r) => r.evidence.every((e) => e.source !== "deck-types")),
+    );
+
+    // --- The curve as Suggestions read it (CURVE-GAP), through the draft
+    // route, so nothing is created. A precon is a whole list with nothing at
+    // mana value 0, where the template keeps two slots: by the bucket's own
+    // share that read as a whole gap and ten of this list's 25 rows cost
+    // zero mana, three of them lands. By the cards missing it is two cards'
+    // worth, and the list's real gaps (six short at mana value 1) lead.
+    const precon = await api("GET", "/api/precons/plunder_the_graves_cma");
+    const preconJson = precon.json as {
+      deck?: { leaderIds: string[] };
+      cards?: { cardId: string; zone: string; qty: number }[];
+    };
+    const preconLeaders = preconJson.deck?.leaderIds ?? [];
+    const whole = await api("POST", "/api/recommendations", {
+      body: {
+        game: "mtg",
+        format: "commander",
+        leaderIds: preconLeaders,
+        entries: (preconJson.cards ?? [])
+          .filter((c) => c.zone === "main")
+          .map((c) => ({ cardId: c.cardId, qty: c.qty })),
+      },
+    });
+    const wholeRecs = (whole.json as RecsBody)?.recommendations ?? [];
+    const zeroMana = wholeRecs.filter((r) => r.costValue === 0);
+    check(
+      "a whole list with nothing at mana value 0 → two cards' worth of gap there, not a wall of 0-mana rows",
+      precon.status === 200 &&
+        whole.status === 200 &&
+        wholeRecs.length === 25 &&
+        zeroMana.length <= 2,
+      { precon: precon.status, status: whole.status, zeroMana: zeroMana.map((r) => r.name) },
+    );
+    const widest = Math.max(...(getAdapter("mtg").recommend?.curve?.buckets ?? [1]));
+    const rankAndCurve = wholeRecs.filter(
+      (r) => r.evidence.map((e) => e.source).join() === "edhrec_rank,curve-template",
+    );
+    const offBy = rankAndCurve.flatMap((r) => {
+      const rank = Number((r.evidence[0].howOften ?? "").replace(/[^0-9]/g, ""));
+      const counts = r.evidence[1].why.match(/: (\d+) of the template's ~(\d+) /);
+      if (!counts || !(rank > 0)) return [[r.name, "unreadable"]];
+      const missing = Number(counts[2]) - Number(counts[1]);
+      const expected =
+        WEIGHTS.popularity * popularityScore(rank) + WEIGHTS.curve * (missing / widest);
+      return Math.abs(r.score - expected) > 1e-9 ? [[r.name, r.score, expected]] : [];
+    });
+    check(
+      "a row there for its rank and a curve gap scores the rank plus the cards missing over the widest bucket",
+      rankAndCurve.length >= 5 && offBy.length === 0,
+      { rows: rankAndCurve.length, offBy: offBy.slice(0, 3) },
     );
 
     // --- Goals (Y6a): the deck's own target and budget, off the row --------

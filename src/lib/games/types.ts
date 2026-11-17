@@ -258,8 +258,17 @@ export type SearchFieldDef =
 // pure builders (no IO, no SQL) — the searchFields philosophy: adapters
 // declare, core translates.
 
-/** The card fields curve bucketing reads — a structural subset of CardData. */
-export type CurveCardInput = Pick<CardData, "primaryType" | "costValue">;
+/**
+ * The card fields curve bucketing reads — a structural subset of CardData —
+ * and, where the caller holds it, the card's text at the curve's declared
+ * `path` (CURVE-GAP). The text is what lets a predicate see past the stored
+ * primary type (Magic: a land typed under another type); a caller that hands
+ * none over gets the fields' answer, as every caller did before.
+ */
+export type CurveCardInput = Pick<CardData, "primaryType" | "costValue"> & {
+  /** The card's text at `RecommendMeta.curve.path`; absent or null = the caller holds none. */
+  curveText?: string | null;
+};
 
 /** Which side of a cut tradeoff an evidence line argues (P3.4 Cut Coach). */
 export type CutSide = "cut" | "keep";
@@ -538,6 +547,13 @@ export interface RecommendMeta {
   curve?: {
     source: string;
     buckets: readonly number[];
+    /**
+     * The single-segment attrs path of a text `bucketOf` reads beside the
+     * card's fields, handed over as `curveText` by a caller that asks its
+     * rows for it (CURVE-GAP — MTG: "type_line", where a land typed under
+     * another type says it is one). Absent = the fields are all it reads.
+     */
+    path?: string;
     /** Which bucket a card fills; null = outside curve logic (lands, no cost). */
     bucketOf(card: CurveCardInput): number | null;
     evidence(i: { bucketLabel: string; current: number; target: number }): { why: string };

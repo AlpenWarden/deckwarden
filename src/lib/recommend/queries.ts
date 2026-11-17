@@ -30,6 +30,10 @@
  * now one id is bound, the player's (`ownedCondition`). The popularity pool
  * also spells its color check so that Postgres can count it while the hook
  * is on (`colorFitCondition`), which is what keeps the probe cheap there.
+ *
+ * CURVE-GAP adds `curvePath`, the same kind of projection for the text the
+ * adapter's curve reads: asked for by Suggestions alone, so a land typed
+ * under another type is told from a spell on the rows they rank.
  */
 import { and, asc, desc, eq, inArray, notInArray, sql, type SQL } from "drizzle-orm";
 
@@ -92,6 +96,13 @@ export interface CandidateFilter {
    * condition — it narrows nothing.
    */
   themePath?: string;
+  /**
+   * The adapter's `curve.path` (CURVE-GAP): each candidate row carries its
+   * text there, for the curve's predicate. A projection, never a condition —
+   * it narrows nothing, and a filter without it selects the rows it always
+   * did, column for column.
+   */
+  curvePath?: string;
 }
 
 /** One whitelisted column scope (W9a; Y7a adds the cost window). */
@@ -319,13 +330,15 @@ export function roleKeys(value: unknown): string[] {
  * The candidate rows' columns — with the adapter's flags (Y6a) and the
  * external key the read's questions use; with the filter's roles path
  * (Y7a), each card's roles too; with its themes path (COMMANDER-FIT), the
- * text a theme is a word of.
+ * text a theme is a word of; with its curve path (CURVE-GAP), the text the
+ * curve reads. Exported for tests.
  */
-function candidateProjection(
+export function candidateProjection(
   flagPaths: FlagPaths | undefined,
-  rolesPath?: string,
-  themePath?: string,
+  filter: Pick<CandidateFilter, "roles" | "themePath" | "curvePath"> = {},
 ) {
+  const rolesPath = filter.roles?.path;
+  const { themePath, curvePath } = filter;
   return {
     id: cardIdentities.id,
     name: cardIdentities.name,
@@ -338,6 +351,7 @@ function candidateProjection(
     flags: flagsColumn(flagPaths),
     ...(rolesPath !== undefined ? { roles: rolesColumn(rolesPath) } : {}),
     ...(themePath !== undefined ? { themeText: attrTextColumn(themePath) } : {}),
+    ...(curvePath !== undefined ? { curveText: attrTextColumn(curvePath) } : {}),
   };
 }
 
@@ -363,7 +377,7 @@ export async function loadCandidatePool(
   flagPaths?: FlagPaths,
 ): Promise<CandidateCard[]> {
   const rows = await getDb()
-    .select(candidateProjection(flagPaths, filter.roles?.path, filter.themePath))
+    .select(candidateProjection(flagPaths, filter))
     .from(cardIdentities)
     .where(
       and(
@@ -393,7 +407,7 @@ export async function loadCandidateRows(
 ): Promise<CandidateCard[]> {
   if (ids.length === 0) return [];
   const rows = await getDb()
-    .select(candidateProjection(flagPaths, filter.roles?.path, filter.themePath))
+    .select(candidateProjection(flagPaths, filter))
     .from(cardIdentities)
     .where(and(...candidateConditions(filter), inArray(cardIdentities.id, [...ids])));
   return toCandidates(rows);
@@ -519,7 +533,7 @@ export async function loadTournamentCandidates(
 ): Promise<CandidateCard[]> {
   if (leaderIds.length === 0) return [];
   const rows = await getDb()
-    .select(candidateProjection(flagPaths, filter.roles?.path, filter.themePath))
+    .select(candidateProjection(flagPaths, filter))
     .from(commanderCardStats)
     .innerJoin(cardIdentities, eq(cardIdentities.id, commanderCardStats.cardIdentityId))
     .where(
@@ -574,7 +588,7 @@ export async function loadThemeCandidates(
   flagPaths?: FlagPaths,
 ): Promise<CandidateCard[]> {
   const rows = await getDb()
-    .select(candidateProjection(flagPaths, filter.roles?.path, filter.themePath))
+    .select(candidateProjection(flagPaths, filter))
     .from(cardIdentities)
     .where(and(...candidateConditions(filter), themeWordCondition(filter.themePath, word)))
     .orderBy(sql`${cardIdentities.popularity} ASC NULLS LAST`, asc(cardIdentities.id))

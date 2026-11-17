@@ -115,8 +115,13 @@ function faceParts(face: string): { types: string[]; subtypes: string[] } {
   return { types: left.split(" ").filter(Boolean), subtypes };
 }
 
-/** Whether a card is a land where it counts: its front face. */
-function isLand(typeLine: string): boolean {
+/**
+ * Whether a card is a land where it counts: its front face. Exported for
+ * the curve (./recommend.ts, CURVE-GAP): an Artifact Land, Urza's Saga and
+ * Dryad Arbor are lands whatever primary type they are stored under, and a
+ * spell with a land on its back is not one.
+ */
+export function isLand(typeLine: string): boolean {
   return faceParts(typeLine.split(FACE_SEPARATOR)[0]).types.includes("Land");
 }
 
