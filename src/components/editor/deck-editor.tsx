@@ -210,7 +210,6 @@ import {
 import { ComboRadarPanel } from "@/components/editor/combo-radar-panel";
 import { CutCoachPanel } from "@/components/editor/cut-coach-panel";
 import { FitSheet, type FitApply } from "@/components/editor/fit-sheet";
-import { GamesDialog } from "@/components/editor/games-dialog";
 import { showLoggedToast } from "@/components/editor/logged-toast";
 import { DeckListPane } from "@/components/editor/deck-list-pane";
 import { DetailsDialog, type DeckDetails } from "@/components/editor/details-dialog";
@@ -222,7 +221,11 @@ import {
   EditorLayout,
   type EditorPane,
 } from "@/components/editor/editor-layout";
-import { HistoryDialog } from "@/components/editor/history-dialog";
+import {
+  LazyGamesDialog,
+  LazyHistoryDialog,
+  preloadMenuDialogs,
+} from "@/components/editor/lazy-dialogs";
 import { loadEditableDeck } from "@/components/editor/load-deck";
 import { ExportDialog, ImportDialog } from "@/components/editor/import-export";
 import { ChangesSheet, PreconChangesSheet } from "@/components/editor/precon-changes-sheet";
@@ -1937,6 +1940,18 @@ export function DeckEditor({
     return null;
   }, [router, deckIdRef]);
 
+  // History and Games… load on demand (lazy-dialogs.tsx). A chunk that
+  // could not be fetched (a dropped connection, a tab open across a deploy)
+  // closes the dialog and says so; the list on screen is untouched, and the
+  // next open asks for the chunk again.
+  const dialogLoadFailed = useCallback(() => {
+    setDialog(null);
+    toast.add({
+      title: "Couldn't open that. Check your connection and try again.",
+      type: "error",
+      timeout: TOAST_MS,
+    });
+  }, [setDialog]);
   // Version restore (P3.6): re-hydrate from the server after the swap. The
   // preview card may now be out of the deck — harmless.
   const afterRestore = useCallback(async () => {
@@ -2660,6 +2675,13 @@ export function DeckEditor({
             canHistory={liveDeckId !== null}
             onOpen={openFromHeader}
             moreRef={moreRef}
+            // History and Games… load on demand (lazy-dialogs.tsx): a saved deck's
+            // More menu starts their chunks as it opens. A draft has neither item.
+            onMoreOpen={
+              liveDeckId !== null
+                ? () => preloadMenuDialogs({ journal: load.adapter.journal !== undefined })
+                : undefined
+            }
             onOpenTools={() => setToolsOpen(true)}
             draft={liveDeckId === null}
             // A draft holding cards it never edited holds a seed's — the
@@ -2738,7 +2760,8 @@ export function DeckEditor({
             />
           )}
           {dialog === "history" && liveDeckId && (
-            <HistoryDialog
+            <LazyHistoryDialog
+              onLoadFailed={dialogLoadFailed}
               deckId={liveDeckId}
               format={load.format}
               entries={entries}
@@ -2751,7 +2774,8 @@ export function DeckEditor({
           )}
           {/* Y9a: the Games dialog — live decks whose game declares a journal. */}
           {dialog === "games" && liveDeckId && share && load.adapter.journal && (
-            <GamesDialog
+            <LazyGamesDialog
+              onLoadFailed={dialogLoadFailed}
               deckId={liveDeckId}
               adapter={load.adapter}
               accountDeck={share.accountDeck}

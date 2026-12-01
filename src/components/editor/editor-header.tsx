@@ -131,6 +131,7 @@ export function EditorHeader({
   onOpenTools,
   draft = false,
   onKeep,
+  onMoreOpen,
 }: {
   adapter: GameAdapter;
   format: FormatDef;
@@ -152,6 +153,12 @@ export function EditorHeader({
   draft?: boolean;
   /** "Keep this deck" (Y2a) — a seeded draft's explicit save; the button renders only when given. */
   onKeep?: () => void;
+  /**
+   * The More menu opened (finding 5, 2026-11-30): the editor starts the
+   * chunks of the dialogs it loads on demand, so the first History or
+   * Games… is ready by the time the item is pressed.
+   */
+  onMoreOpen?: () => void;
 }) {
   return (
     <section
@@ -223,7 +230,11 @@ export function EditorHeader({
             Tools
           </Button>
         )}
-        <DropdownMenu>
+        <DropdownMenu
+          onOpenChange={(open) => {
+            if (open) onMoreOpen?.();
+          }}
+        >
           <DropdownMenuTrigger
             render={
               <Button

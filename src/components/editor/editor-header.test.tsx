@@ -512,6 +512,25 @@ describe("EditorHeader — the phone header (U4a, WAVE5 D5)", () => {
     expect(face.className).toContain("max-md:before:right-auto max-md:before:left-0");
   });
 
+  it("the More menu opening tells the editor once, so it can start the chunks of History and Games…; closing it tells nothing (finding 5)", async () => {
+    const onMoreOpen = vi.fn();
+    render(header({ canHistory: true, onMoreOpen }));
+    expect(onMoreOpen).not.toHaveBeenCalled();
+    const more = screen.getByRole("button", { name: "More" });
+    open(more);
+    const menu = await screen.findByRole("menu", { name: "More" });
+    expect(onMoreOpen).toHaveBeenCalledTimes(1);
+    // Choosing an item closes the menu: no second call.
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "History" }));
+    expect(onMoreOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("without the callback the menu opens as it always did (a draft's editor passes none)", async () => {
+    render(header({}));
+    open(screen.getByRole("button", { name: "More" }));
+    expect(await screen.findByRole("menu", { name: "More" })).toBeTruthy();
+  });
+
   it("no Appearance anywhere in the bar, at any tier: not a control of its own, not a group inside More — the site header's is the one (2026-10-17)", async () => {
     render(header({ canHistory: true }));
     expect(screen.queryByRole("button", { name: "Appearance" })).toBeNull();
