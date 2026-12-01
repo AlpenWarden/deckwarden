@@ -215,7 +215,7 @@ import { showLoggedToast } from "@/components/editor/logged-toast";
 import { DeckListPane } from "@/components/editor/deck-list-pane";
 import { DetailsDialog, type DeckDetails } from "@/components/editor/details-dialog";
 import { EditorAttribution } from "@/components/editor/editor-attribution";
-import { EditorHeader, type EditorDialog } from "@/components/editor/editor-header";
+import { EditorHeader } from "@/components/editor/editor-header";
 import {
   EDITOR_CREDIT_INSET,
   EDITOR_TOAST_VIEWPORT_CLASS,
@@ -233,6 +233,7 @@ import { TargetFitSheet, type TargetFitApply } from "@/components/editor/target-
 import { TargetUpSheet } from "@/components/editor/target-up-sheet";
 import { ShareDialog, type DeckVisibility } from "@/components/editor/share-dialog";
 import { ShortcutsSheet } from "@/components/editor/shortcuts-sheet";
+import { useEditorDialogs } from "@/components/editor/use-editor-dialogs";
 import {
   useDeckPersistence,
   writeHeaders,
@@ -255,7 +256,7 @@ import { deckOwnership } from "@/lib/collection/ownership";
 import { embeddablePrintingImageUrl } from "@/lib/cards/images";
 import { type GalleryPrinting } from "@/lib/cards/printings";
 import type { ComboView } from "@/lib/combos/queries";
-import { comboPin, type ComboPin } from "@/lib/combos/view";
+import { comboPin } from "@/lib/combos/view";
 import { leaderArtTarget, orderLeadersBy } from "@/lib/decks/ambient-art";
 import { leaderDenorm } from "@/lib/decks/cards";
 import {
@@ -487,35 +488,6 @@ export function DeckEditor({
   const [entries, setEntries] = useState<EditorEntry[]>([]);
   const [cards, setCards] = useState<ReadonlyMap<string, EditorCard>>(new Map());
   const [preview, setPreview] = useState<EditorCard | null>(null);
-  const [dialog, setDialog] = useState<EditorDialog | null>(null);
-  // Where the Why sheet opens (Y6a): at Your target when the goals line's
-  // "Change" opened it, at its top from "Why?".
-  const [sheetAt, setSheetAt] = useState<"target" | null>(null);
-  // DECK-PREVIEW-BRACKET: who opened the sheet — the Share dialog's bracket
-  // line, whose dialog the sheet's close brings back — and where that
-  // dialog's focus lands on open (back from the sheet: the line's action).
-  const [sheetFrom, setSheetFrom] = useState<"share" | null>(null);
-  const [shareAt, setShareAt] = useState<"bracket" | null>(null);
-  // The swap sheets (Y7b): whose alternatives "swap" shows and who asked (a
-  // deck row or the conflict callout); what "swap-in" brings in, and from
-  // where (search or a panel). `closeFocusRef` says where focus goes once
-  // the sheet has closed — resolved after that commit (see the effect), as
-  // the element it names may only exist then.
-  const [swapTarget, setSwapTarget] = useState<{
-    card: EditorCard;
-    from: "row" | "callout";
-  } | null>(null);
-  const [swapInTarget, setSwapInTarget] = useState<{
-    card: EditorCard;
-    qty: number;
-    from: "search" | "panel";
-  } | null>(null);
-  const closeFocusRef = useRef<(() => HTMLElement | null) | null>(null);
-  // Who opened the dialog decides where focus lands when it closes: a
-  // menu-opened one goes back to the More trigger (its menu item is gone by
-  // then); the `?` sheet returns to wherever `?` was pressed (R3).
-  const [dialogFromMenu, setDialogFromMenu] = useState(false);
-  const moreRef = useRef<HTMLButtonElement>(null);
   // accountDeck (Y1): owned through the session — this browser holds no
   // claim token — so the Share dialog's Private line reads "Only you".
   const [share, setShare] = useState<{
@@ -545,6 +517,44 @@ export function DeckEditor({
   const [rightTab, setRightTab] = useState<RightTab>("card");
   const [liveDeckId, setLiveDeckId] = useState<string | null>(initialDeckId);
   const searchRef = useRef<SearchPaneHandle>(null);
+  // The dialogs and their focus return (use-editor-dialogs.ts): which one is
+  // open, what it was opened with, who opened it, and where focus goes when
+  // it closes. None of it touches the deck.
+  const {
+    dialog,
+    setDialog,
+    dialogFromMenu,
+    setDialogFromMenu,
+    moreRef,
+    sheetAt,
+    shareAt,
+    swapTarget,
+    swapInTarget,
+    autofillPin,
+    setAutofillPin,
+    autofillStartOwned,
+    setAutofillStartOwned,
+    sheetFinalFocus,
+    closeDialogTo,
+    openShortcuts,
+    openFromHeader,
+    openSwap,
+    openTargetFit,
+    openTargetUp,
+    openSwapIn,
+    openImport,
+    openShare,
+    openBracket,
+    openGoals,
+    declareFromShare,
+    closeBracket,
+    openFit,
+    openPreconChanges,
+    openFirstListChanges,
+    openAutofill,
+    openComboAutofill,
+    closeAutofill,
+  } = useEditorDialogs({ searchRef });
   // Layout state (R4): the tier is the viewport's (matchMedia); the rest is
   // session state — the phone's active pane, the md tools drawer, the phone
   // card sheet. None of it is persisted and none of it touches the deck.
@@ -684,15 +694,6 @@ export function DeckEditor({
   // finished — success OR failure — so the ?autofill=1 sheet-open below can
   // wait for the seed to land without ever waiting forever.
   const [seedSettled, setSeedSettled] = useState(false);
-  // The combo the review sheet is built around (X3): set by the combo
-  // seeder (for its ?autofill=1 sheet) and by the Combo Radar's "Suggest
-  // full list", cleared whenever the sheet closes (Cancel, Esc, Apply);
-  // the empty-deck door and More → Autofill… open the plain sheet.
-  const [autofillPin, setAutofillPin] = useState<ComboPin | null>(null);
-  // COLLECTION-PAGE: whether the sheet now open starts with "Only cards I
-  // own" ticked. Set by the `?autofill=1` latch from `draftOwned`, and
-  // cleared with the pin whenever the sheet closes or another door opens it.
-  const [autofillStartOwned, setAutofillStartOwned] = useState(false);
   useEffect(() => {
     if (draftSeed !== "leader" || !draftLeaderKey || seededLeaderRef.current) return;
     if (load.state !== "ready") return;
@@ -944,7 +945,7 @@ export function DeckEditor({
         setSeedSettled(true);
       }
     })();
-  }, [draftSeed, draftComboKey, draftLeaderKey, draftAutofill, load]);
+  }, [draftSeed, draftComboKey, draftLeaderKey, draftAutofill, load, setAutofillPin]);
 
   // A draft learns its player's collection (AUTOFILL-OWNED): ONE GET
   // /api/collection per mount, and only once the session names a player, so
@@ -1089,22 +1090,6 @@ export function DeckEditor({
     });
     void flush();
   }, [adapter, flush, deckIdRef]);
-  const openShortcuts = useCallback(() => {
-    setDialogFromMenu(false);
-    setDialog("shortcuts");
-  }, []);
-  const openFromHeader = useCallback((next: EditorDialog) => {
-    // More → Autofill… is the plain sheet, never a combo's (X3) and never
-    // the collection link's ticked one (COLLECTION-PAGE).
-    if (next === "autofill") {
-      setAutofillPin(null);
-      setAutofillStartOwned(false);
-    }
-    // The header's Share opens the dialog at its top (DECK-PREVIEW-BRACKET).
-    if (next === "share") setShareAt(null);
-    setDialogFromMenu(next !== "share");
-    setDialog(next);
-  }, []);
   useEditorHotkeys({ enabled: dialog === null, onSlash: focusSearch, onHelp: openShortcuts });
 
   const handleNameChange = useCallback(
@@ -1163,65 +1148,6 @@ export function DeckEditor({
     setSheetOpen(true);
   }, []);
 
-  // The swap sheets' doors (Y7b). Both are the dialog slot, so opening one
-  // from the Why sheet's callout closes that sheet; neither touches the deck.
-  // A callout's sheet hands focus to "Why?" — or, while the new list's facts
-  // are checked and "Why?" is away, to the bracket line, one Tab before it.
-  const focusBracketLine = useCallback(() => {
-    const line = document.querySelector<HTMLElement>("[data-slot=bracket-line]");
-    return line?.querySelector<HTMLElement>("button[aria-haspopup=dialog]") ?? line;
-  }, []);
-  const openSwap = useCallback(
-    (card: EditorCard, from: "row" | "callout") => {
-      // The callout's own button is gone with its sheet: "Why?" either way.
-      // A row's goes back to its "Swap…" — named, since a click doesn't focus
-      // a button everywhere (Safari), so "what was focused" can't be trusted.
-      closeFocusRef.current =
-        from === "callout"
-          ? focusBracketLine
-          : () => document.querySelector<HTMLElement>(`[data-swap-row="${card.id}"]`);
-      setSwapTarget({ card, from });
-      setDialogFromMenu(false);
-      setDialog("swap");
-    },
-    [focusBracketLine],
-  );
-  // BRACKET-FIT: the callout's "Swap to fit" door, the same way out as its
-  // Swap…: the Why sheet closes, and focus comes back to "Why?".
-  const openTargetFit = useCallback(() => {
-    closeFocusRef.current = focusBracketLine;
-    setDialogFromMenu(false);
-    setDialog("target-fit");
-  }, [focusBracketLine]);
-  // BRACKET-UP: Below your target's "Upgrade toward" door, Swap to fit's way out.
-  const openTargetUp = useCallback(() => {
-    closeFocusRef.current = focusBracketLine;
-    setDialogFromMenu(false);
-    setDialog("target-up");
-  }, [focusBracketLine]);
-  const openSwapIn = useCallback((card: EditorCard, qty: number, from: "search" | "panel") => {
-    // From search, focus goes back to the box either way (the add flow's
-    // rule); a panel's opener keeps Base UI's default.
-    closeFocusRef.current = from === "search" ? () => searchRef.current?.element() ?? null : null;
-    setSwapInTarget({ card, qty, from });
-    setDialogFromMenu(false);
-    setDialog("swap-in");
-  }, []);
-  // A sheet's swap landed (Y7b): say where focus goes instead (null keeps
-  // what the opener set), then close the sheet.
-  const swapLanded = useCallback((focus: (() => HTMLElement | null) | null) => {
-    if (focus) closeFocusRef.current = focus;
-    setDialog(null);
-  }, []);
-  // Base UI's own return focus stands down whenever a target is set: it
-  // resolves its target before the closing commit reaches the DOM.
-  const sheetFinalFocus = useCallback(() => closeFocusRef.current === null, []);
-  useEffect(() => {
-    if (dialog !== null || closeFocusRef.current === null) return;
-    const target = closeFocusRef.current();
-    closeFocusRef.current = null;
-    target?.focus();
-  }, [dialog]);
   // "Swap in…" needs the adapter's swap and cut declarations (One Piece: neither).
   const swapInOn = Boolean(adapter?.recommend?.swap && adapter.recommend.cuts);
   /** The list is at (or past) the format's maximum: an add would push it over. */
@@ -1483,10 +1409,10 @@ export function DeckEditor({
       if (error) return error;
       // From search: the box clears (and takes focus back), as an add does.
       if (swapInTarget.from === "search") searchRef.current?.reset();
-      swapLanded(null);
+      closeDialogTo(null);
       return undefined;
     },
-    [swapInTarget, cards, swapOne, swapLanded],
+    [swapInTarget, cards, swapOne, closeDialogTo],
   );
 
   const handleSetQty = useCallback(
@@ -1552,10 +1478,6 @@ export function DeckEditor({
   // door is gone once a list lands); Surprise me rolls through the same
   // rollLeader as ?surprise=1, state only, and waits while a roll is in
   // flight. Start from a precon is a plain link (the pane's).
-  const openImport = useCallback(() => {
-    setDialogFromMenu(false);
-    setDialog("import");
-  }, []);
   const [rolling, setRolling] = useState(false);
   const surpriseDoor = useCallback(() => {
     if (rolling) return;
@@ -1568,86 +1490,6 @@ export function DeckEditor({
       await rollLeader();
     })().finally(() => setRolling(false));
   }, [rolling, isBlankDraft, flush, rollLeader]);
-  // The first approval's "Share this deck" (Y2b): the existing dialog,
-  // opened from the deck pane rather than the More menu.
-  const openShare = useCallback(() => {
-    setDialogFromMenu(false);
-    setShareAt(null);
-    setDialog("share");
-  }, []);
-  // The bracket line's "Why?" (Y4a, WAVE4 D5): the Why sheet, opened from
-  // the deck pane — so focus goes back to "Why?" on close (Base UI's
-  // default), never to the More trigger.
-  const openBracket = useCallback(() => {
-    setDialogFromMenu(false);
-    setSheetAt(null);
-    setSheetFrom(null);
-    setDialog("bracket");
-  }, []);
-  // The goals line's "Change" / "Set one" in Suggestions (Y6a, WAVE4 D7 —
-  // LATER row 175's door): the same sheet, opened at Your target, so a
-  // target can be set before the list has found anything. Focus lands on
-  // the target's choice and goes back to "Change" on close.
-  const openGoals = useCallback(() => {
-    setDialogFromMenu(false);
-    setSheetAt("target");
-    setSheetFrom(null);
-    setDialog("bracket");
-  }, []);
-  // The Share dialog's bracket line (DECK-PREVIEW-BRACKET): "Declare a
-  // bracket" / "Change" open the same sheet at Your target, one dialog at a
-  // time. Closing the sheet brings the Share dialog back with focus on that
-  // action, so the owner reads what link previews now say and copies the
-  // link; once the Share dialog closes, focus goes to the header's Share
-  // (the dialog's own opener is gone by then), never to the page.
-  const focusShareButton = useCallback(
-    () => document.querySelector<HTMLElement>("[data-slot=primary-slot] button"),
-    [],
-  );
-  const declareFromShare = useCallback(() => {
-    closeFocusRef.current = focusShareButton;
-    setDialogFromMenu(false);
-    setSheetAt("target");
-    setSheetFrom("share");
-    setDialog("bracket");
-  }, [focusShareButton]);
-  const closeBracket = useCallback(() => {
-    if (sheetFrom === "share") {
-      setShareAt("bracket");
-      setDialog("share");
-    } else {
-      setDialog(null);
-    }
-  }, [sheetFrom]);
-  // The goals line's "Fit my budget" in Suggestions (Y8): the Fit sheet —
-  // More's "Fit my budget…" opens the same one through openFromHeader (focus
-  // back to More). From the line, focus goes back to the line once the sheet
-  // closes: its first button — "Fit my budget" while still over, "Change"
-  // once the deck fits (the door itself is gone then).
-  const openFit = useCallback(() => {
-    closeFocusRef.current = () =>
-      [...document.querySelectorAll<HTMLElement>("[data-slot=goals-line]")]
-        .find((line) => !line.closest("[hidden]"))
-        ?.querySelector<HTMLElement>("button") ?? null;
-    setDialogFromMenu(false);
-    setDialog("fit");
-  }, []);
-  // PRECON-CHANGES: the deck pane's "See changes": the sheet with both lists.
-  // Focus goes back to that control once the sheet closes, by name (a click
-  // doesn't focus a button everywhere, so "what was focused" can't be trusted).
-  const openPreconChanges = useCallback(() => {
-    closeFocusRef.current = () =>
-      document.querySelector<HTMLElement>("[data-slot=precon-changes-line] button");
-    setDialogFromMenu(false);
-    setDialog("precon-changes");
-  }, []);
-  // FIRST-LIST: the same, from the hand-built deck's line.
-  const openFirstListChanges = useCallback(() => {
-    closeFocusRef.current = () =>
-      document.querySelector<HTMLElement>("[data-slot=first-list-line] button");
-    setDialogFromMenu(false);
-    setDialog("first-list-changes");
-  }, []);
   // FIRST-LIST, the owner's call 2: "I've made these changes" — the list on
   // screen becomes the baseline. A setting like the goals (its own PATCH, the
   // next save), with a toast whose Undo puts the previous baseline back.
@@ -1662,16 +1504,16 @@ export function DeckEditor({
     baselineWaitsRef.current = false;
     setBaseline(next);
     markDirty();
-    closeFocusRef.current = () =>
-      document.querySelector<HTMLElement>("[data-slot=first-list-line] [tabindex='-1']");
-    setDialog(null);
+    closeDialogTo(() =>
+      document.querySelector<HTMLElement>("[data-slot=first-list-line] [tabindex='-1']"),
+    );
     notify(FIRST_LIST_COPY.resetToast, () => {
       baselineRef.current = previous;
       baselineWaitsRef.current = false;
       setBaseline(previous);
       markDirty();
     });
-  }, [markDirty, notify]);
+  }, [markDirty, notify, closeDialogTo]);
 
   // Whole-list swap with Undo (W9b): Import and Autofill both land here.
   // The previous list is captured for the toast's Undo, which restores it
@@ -1865,31 +1707,6 @@ export function DeckEditor({
     [format, cards, applyEdit, applyUndo, notify, swapInOn, atMax, openSwapIn],
   );
 
-  // The empty deck state's autofill door (W9b): never from the More menu,
-  // so focus falls back to Base UI's default on close (the button may be
-  // gone once the shell applies). No combo pinned — and no argument: the
-  // door hands this straight to onClick.
-  const openAutofill = useCallback(() => {
-    setAutofillPin(null);
-    setAutofillStartOwned(false);
-    setDialogFromMenu(false);
-    setDialog("autofill");
-  }, []);
-  // The Combo Radar's "Suggest full list" (X3): the same sheet, built
-  // around one combo — its pieces always kept, shown and never dropped.
-  const openComboAutofill = useCallback((pin: ComboPin) => {
-    setAutofillPin(pin);
-    setAutofillStartOwned(false);
-    setDialogFromMenu(false);
-    setDialog("autofill");
-  }, []);
-  const closeAutofill = useCallback(() => {
-    setDialog(null);
-    setAutofillPin(null);
-    // COLLECTION-PAGE: the link's tick belongs to the sheet it opened.
-    setAutofillStartOwned(false);
-  }, []);
-
   // ?autofill=1 (W9c): the hub CTA's latched sheet-open — ONCE, after any
   // pending draft seed settles (the sheet with no leader renders its honest
   // "set a commander first" sentence and fires nothing, so a failed seed or
@@ -2026,7 +1843,7 @@ export function DeckEditor({
       if (goalsRef.current?.budget?.totalUsd !== totalUsd) handleSaveTotal(totalUsd);
       setDialog(null);
     },
-    [applyListSwap, handleSaveTotal],
+    [applyListSwap, handleSaveTotal, setDialog],
   );
   // BRACKET-FIT: the reviewed swaps as ONE whole-list swap (Fit's toast and
   // its one Undo); the door named "Why?" for the focus when the sheet closes.
@@ -2036,7 +1853,7 @@ export function DeckEditor({
       applyListSwap(next, wires, FIT_COPY.toast(swapped));
       setDialog(null);
     },
-    [applyListSwap],
+    [applyListSwap, setDialog],
   );
   // AUTOFILL-TARGET: the Autofill sheet's Add. The picks as ONE whole-list
   // swap ("Added N cards", one Undo), and the sheet's choice of Your target
@@ -2136,7 +1953,7 @@ export function DeckEditor({
       const deckId = deckIdRef.current;
       if (deckId) showLoggedToast(deckId, logged);
     },
-    [deckIdRef],
+    [deckIdRef, setDialog],
   );
 
   // The copies the DECK holds (MAYBE-LIST: a Maybe card is not in the deck):
@@ -2267,7 +2084,7 @@ export function DeckEditor({
         const error = handleSwap(out, wire);
         if (error) return error;
         // A row's: the new card's own row "Swap…"; the callout's: as opened.
-        swapLanded(
+        closeDialogTo(
           swapTarget.from === "row"
             ? () => document.querySelector<HTMLElement>(`[data-swap-row="${wire.id}"]`)
             : null,
@@ -2275,7 +2092,7 @@ export function DeckEditor({
         return undefined;
       },
     };
-  }, [swapTarget, adapter, format, entries, goals, handleSwap, swapLanded]);
+  }, [swapTarget, adapter, format, entries, goals, handleSwap, closeDialogTo]);
 
   // Which cards get "Swap…" (Y7b): a main-list card the adapter offers
   // alternatives for — never a commander, a land, or anything in One Piece.
