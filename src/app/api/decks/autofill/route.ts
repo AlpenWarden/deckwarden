@@ -5,6 +5,15 @@
  * review sheet renders the plan and applying it goes through the editor's
  * normal autosave path. Draft-safe by construction: no deck row needed.
  *
+ * This file is the endpoint: the limiters, the body's shape, every refusal,
+ * the session read behind `ownedOnly`, the entry facts the ids are checked
+ * against, the seed's roll and the answer's JSON. Planning the shell (the
+ * two gathers, the ranking, the planner, the fillers, the wires and the
+ * adapter's verdict on the list) is `planAutofill` in
+ * src/lib/recommend/autofill-service.ts, which is handed the checked ask.
+ * The paragraphs below say what each option means to a caller; that module
+ * runs them.
+ *
  * The client sends ids only; every fact (type, cost, color identity,
  * legality, price) is read server-side, so a crafted body can't smuggle a
  * wrong ciMask past the deterministic filter. `leaderIds` owns the command
@@ -33,7 +42,7 @@
  * set is also built up to. Where the planned shell is short of it by the
  * adapter's own measure (`brackets.toward`: for Magic a count of Game
  * Changers), the planner swaps the best-ranked candidates that count in for
- * its weakest sampled picks, from the pools already gathered here, so the
+ * its weakest sampled picks, from the pools already gathered for it, so the
  * per-card budget still holds and nothing more is read. The notes say what
  * came in, or what the shell is still short (`brackets.reachNotes`). A
  * shell that already shows its target is unchanged, pick for pick.
@@ -64,7 +73,7 @@
  * best-ranked cheaper cards of the same group until the deck is at or under
  * the total (autofill.ts' fit step); the leaders and the kept cards never
  * leave, so their prices are handed to it, and so is a filler's price,
- * which is why the fillers are read before the plan here and after it
+ * which is why the fillers are read before the plan then and after it
  * otherwise (the same one statement). A target is kept wherever the total
  * allows and gives way where it does not (the owner's decision 17): the
  * reach notes are counted after the fit and name the total. The answer
@@ -86,38 +95,18 @@ import { findFormat, GAME_ID } from "@/db/seed-data";
 import { badRequest, noStoreJson, parseJsonBody } from "@/lib/api/json";
 import { playableGameSchema } from "@/lib/api/playable-game";
 import { getSessionUserId } from "@/lib/auth";
-import { loadCardWires } from "@/lib/cards/wire";
 import { hasCollection } from "@/lib/collection/owned";
-import { loadCompleteCombos } from "@/lib/combos/queries";
 import { clientIp } from "@/lib/decks/access";
 import { cardListIssues, type DeckCardInput } from "@/lib/decks/cards";
 import { goalsSchema, type DeckGoals } from "@/lib/decks/goals";
 import { isPlayableZone } from "@/lib/decks/playable";
-import { toDeckSnapshot } from "@/lib/decks/validation";
 import { getAdapter } from "@/lib/games/registry";
-import type { CardData, DeckEntry } from "@/lib/games/types";
-import {
-  buildShell,
-  finishShell,
-  locksStaples,
-  type FillerPick,
-  type ShellInput,
-  type ShellTotalInput,
-} from "@/lib/recommend/autofill";
+import { planAutofill } from "@/lib/recommend/autofill-service";
 import { TOTAL_MAX_USD } from "@/lib/recommend/budget";
-import { gatherSignals, readCard, type RecommendSnapshot } from "@/lib/recommend/engine";
-import { loadEntryFacts, loadFillerRows, loadTournamentSignals } from "@/lib/recommend/queries";
-import { rankCandidates } from "@/lib/recommend/rank";
-import { shellGoals, skippedByGoals, type ShellGoals } from "@/lib/recommend/shell-goals";
+import { loadEntryFacts } from "@/lib/recommend/queries";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
-
-/** Pool sizes per gather (WAVE2 §W9a): curve pool `ne` base, base pool `eq`. */
-const CURVE_POOL = 600;
-const CURVE_TOURNAMENT_POOL = 200;
-const BASE_POOL = 150;
-const BASE_TOURNAMENT_POOL = 100;
 
 const BODY = z.object({
   game: playableGameSchema,
@@ -183,7 +172,6 @@ export async function POST(request: NextRequest) {
   if (goals && !goals.success) return badRequest("Invalid goals", goals.error.issues);
   const deckGoals: DeckGoals | null = goals?.data ?? null;
   const brackets = adapter.brackets;
-  const targetLevel = brackets ? (deckGoals?.targetLevel ?? null) : null;
 
   // Only cards I own (AUTOFILL-OWNED): who is asking, read only when the body
   // asks for their cards, after the cheap 400s and before anything is read
@@ -207,14 +195,6 @@ export async function POST(request: NextRequest) {
     }
     ownedBy = userId;
   }
-  // The engine's owned hook, spread into both gathers only when set, so any
-  // other ask hands them the options it always has.
-  const ownedFilter = ownedBy !== undefined ? { ownedBy } : {};
-  const fromCollection = ownedBy !== undefined;
-  // A price limit says nothing about a card the player already has (decision 5):
-  // neither the per-card budget nor the deck total applies to their own cards.
-  const perCardUsd = fromCollection ? undefined : budgetUsd;
-  const totalUsd = fromCollection ? undefined : body.totalUsd;
 
   // Server-authoritative facts for every id the client sent (with the
   // bracket flags the goals check reads, where the game declares them).
@@ -230,310 +210,43 @@ export async function POST(request: NextRequest) {
   const structural = cardListIssues(entries, formatDef);
   if (structural.length > 0) return badRequest("Invalid card list", structural);
 
-  const ciMask = leaderIds.reduce((mask, id) => mask | facts.get(id)!.ciMask, 0);
-  const snapshot: RecommendSnapshot = {
-    gameId: GAME_ID[game],
-    formatId: seededFormat.id,
-    ciMask,
-    leaderIds: [...leaderIds],
-    entries: entries.map((e) => ({
-      cardId: e.cardId,
-      qty: e.qty,
-      primaryType: facts.get(e.cardId)!.primaryType,
-      costValue: facts.get(e.cardId)!.costValue,
-    })),
-  };
-  const seed = body.seed ?? Math.floor(Math.random() * 2 ** 31);
-
-  // Two gathers through the one deterministic filter: the curve pool is the
-  // negation of the adapter's base scope, the base pool the scope itself —
-  // the "split by isBase" happens in SQL, not by re-sorting one pool.
-  const baseScope = autofill.base.scope;
-  const [curveGather, baseGather] = await Promise.all([
-    gatherSignals(snapshot, {
-      poolLimit: CURVE_POOL,
-      tournamentPoolLimit: CURVE_TOURNAMENT_POOL,
-      scope: { ...baseScope, op: "ne" },
-      maxPriceUsd: perCardUsd,
-      ...ownedFilter,
-    }),
-    gatherSignals(snapshot, {
-      poolLimit: BASE_POOL,
-      tournamentPoolLimit: BASE_TOURNAMENT_POOL,
-      scope: baseScope,
-      maxPriceUsd: perCardUsd,
-      includeCombos: false,
-      ...ownedFilter,
-    }),
-  ]);
-
-  // ONE tournament-signals read over the union (honest absence: a commander
-  // set with no aggregated lists yields no topdeck evidence anywhere). With
-  // a target, beside it: every combo complete within keep ∪ the pool.
-  const poolIds = [
-    ...curveGather.candidates.map((c) => c.id),
-    ...baseGather.candidates.map((c) => c.id),
-  ];
-  const [tournaments, poolCombos] = await Promise.all([
-    meta.tournaments
-      ? loadTournamentSignals(leaderIds, poolIds)
-      : Promise.resolve({ context: null, byCandidate: new Map() }),
-    targetLevel !== null ? loadCompleteCombos([...ids, ...poolIds]) : Promise.resolve(null),
-  ]);
-
-  const deckCards = snapshot.entries.map((e) => ({
-    card: { primaryType: e.primaryType, costValue: e.costValue },
-    qty: e.qty,
-  }));
-  const pool = rankCandidates({
+  // The ask is checked; the rest is the plan. The seed is rolled here, so the
+  // service is handed one and the same ask always plans the same list.
+  const plan = await planAutofill({
+    adapter,
     meta,
-    deckCards,
-    candidates: curveGather.candidates,
-    combosByCandidate: curveGather.combosByCandidate,
-    tournamentsByCandidate: tournaments.byCandidate,
-    tournamentContext: tournaments.context,
-  });
-  const basePool = rankCandidates({
-    meta,
-    deckCards,
-    candidates: baseGather.candidates,
-    combosByCandidate: new Map(),
-    tournamentsByCandidate: tournaments.byCandidate,
-    tournamentContext: tournaments.context,
-  });
-
-  // Planner inputs: slots over countsTowardSize zones; curve/base state
-  // from the kept NON-leader cards (the commander is the slot above the
-  // template, not a card inside it).
-  const countsZones = new Set(formatDef.zones.filter((z) => z.countsTowardSize).map((z) => z.id));
-  const keptTotal = entries.filter((e) => countsZones.has(e.zone)).reduce((n, e) => n + e.qty, 0);
-
-  // The target, held as the shell grows (Y6b): the kept list and every
-  // candidate as the read sees them — their declared flags alone.
-  let goalsCheck: ShellGoals | undefined;
-  if (brackets && targetLevel !== null && poolCombos) {
-    const zones: Record<string, DeckEntry[]> = {};
-    const keptCards = new Map<string, CardData>();
-    for (const e of entries) {
-      (zones[e.zone] ??= []).push({ cardId: e.cardId, qty: e.qty, tags: [] });
-      const f = facts.get(e.cardId)!;
-      keptCards.set(e.cardId, readCard(e.cardId, f.primaryType, f.costValue, f));
-    }
-    const candidates = new Map<string, CardData>();
-    for (const c of [...curveGather.candidates, ...baseGather.candidates]) {
-      candidates.set(c.id, readCard(c.id, c.primaryType, c.costValue, c));
-    }
-    goalsCheck = shellGoals({
-      meta: brackets,
-      deck: { gameId: adapter.id, formatCode: format, zones },
-      cards: keptCards,
-      candidates,
-      combos: poolCombos,
-      zone: mainZone.id,
-      targetLevel,
-      answers: deckGoals?.answers ?? null,
-    });
-  }
-  // WAVE4 F: below the adapter's lockMinTarget, measured staples aren't locked in.
-  const lockStaples = locksStaples(autofill, targetLevel);
-
-  const shellInput: ShellInput = {
     autofill,
     curve,
-    slots: formatDef.deckSize.min - keptTotal,
-    keep: entries
-      .filter((e) => countsZones.has(e.zone) && e.zone !== leaderZone.id)
-      .map((e) => ({
-        qty: e.qty,
-        card: {
-          primaryType: facts.get(e.cardId)!.primaryType,
-          costValue: facts.get(e.cardId)!.costValue,
-        },
-      })),
-    ciMask,
-    pool,
-    basePool,
-    tournamentContext: tournaments.context,
-    tournamentsByCandidate: tournaments.byCandidate,
-    comboCandidateIds: new Set(curveGather.combosByCandidate.keys()),
-    zone: mainZone.id,
-    seed,
-  };
-
-  // A deck total (AUTOFILL-TOTAL): what the fit step cannot see for itself.
-  // The leaders and the kept cards never leave, so their cost is fixed: the
-  // facts read above holds each one's cheapest printing, and one with no
-  // known price is counted beside the figure, never as $0. The fillers'
-  // rows are read here, ahead of the plan, for their price: the dearest the
-  // adapter may use for this identity (with no cost texts it spreads the
-  // slots over every filler that fits), so the fit never counts them low.
-  let fillerRows: Awaited<ReturnType<typeof loadFillerRows>> | null = null;
-  let deckTotal: ShellTotalInput | undefined;
-  let fillerUsd: number | null = null;
-  if (totalUsd !== undefined) {
-    let keptCents = 0;
-    let keptUnpriced = 0;
-    for (const e of entries) {
-      const price = facts.get(e.cardId)!.cheapestUsd;
-      if (price === null) keptUnpriced += e.qty;
-      else keptCents += Math.round(Number(price) * 100) * e.qty;
-    }
-    deckTotal = {
-      totalUsd,
-      keptUsd: keptCents / 100,
-      keptUnpriced,
-      leaderNoun: adapter.display.leaderNoun,
-      leaders: leaderIds.length,
-      keptCards: keep.reduce((n, k) => n + k.qty, 0),
-    };
-    fillerRows = await loadFillerRows(GAME_ID[game], seededFormat.id, autofill.base.fillerNames);
-    const usable = new Set(
-      autofill.base
-        .fillers({ ciMask, n: autofill.base.fillerNames.length, costTexts: [] })
-        .map((f) => f.name),
-    );
-    const prices = fillerRows
-      .filter((r) => usable.has(r.name) && r.cheapestUsd !== null)
-      .map((r) => Number(r.cheapestUsd));
-    fillerUsd = prices.length > 0 ? Math.max(...prices) : null;
-  }
-
-  const draft = buildShell({
-    ...shellInput,
-    goals: goalsCheck,
-    lockStaples,
-    ...(deckTotal
-      ? { fit: { totalUsd: deckTotal.totalUsd, keptUsd: deckTotal.keptUsd, fillerUsd } }
-      : {}),
+    gameId: GAME_ID[game],
+    formatId: seededFormat.id,
+    format: formatDef,
+    leaderZone,
+    mainZone,
+    leaderIds,
+    keep,
+    entries,
+    ids,
+    facts,
+    goals: deckGoals,
+    seed: body.seed ?? Math.floor(Math.random() * 2 ** 31),
+    budgetUsd,
+    totalUsd: body.totalUsd,
+    ownedBy,
   });
-  // What the target kept out: the shell the same seed plans with no goals,
-  // walked against the check — one note per rule, in the adapter's words.
-  // That shell is planned with no total either (AUTOFILL-TOTAL), so what the
-  // budget took out is never blamed on the target.
-  // Then what building up to the target brought in, or is still short
-  // (AUTOFILL-REACH): the planner's counts, worded by the adapter. With a
-  // total they are counted after the fit, and the short line names it.
-  const goalNotes =
-    brackets && goalsCheck && targetLevel !== null
-      ? [
-          ...brackets.shellNotes(
-            skippedByGoals(goalsCheck, buildShell(shellInput).picks),
-            targetLevel,
-          ),
-          ...(draft.reach && brackets.reachNotes
-            ? brackets.reachNotes(
-                {
-                  ...draft.reach,
-                  budgetUsd: perCardUsd,
-                  ...(fromCollection ? { fromCollection } : {}),
-                  ...(totalUsd !== undefined ? { totalUsd } : {}),
-                },
-                targetLevel,
-              )
-            : []),
-        ]
-      : [];
-
-  // Fillers (adapter basics) + the wire read the response needs anyway. With
-  // a deck total the rows were read ahead of the plan (above).
-  fillerRows ??=
-    draft.fillerNeed > 0
-      ? await loadFillerRows(GAME_ID[game], seededFormat.id, autofill.base.fillerNames)
-      : [];
-  const wires = await loadCardWires(
-    [...ids, ...draft.picks.map((p) => p.cardId), ...fillerRows.map((r) => r.id)],
-    seededFormat.id,
-  );
-  const wireById = new Map(wires.map((w) => [w.id, w]));
-
-  let fillerPicks: FillerPick[] = [];
-  if (draft.fillerNeed > 0) {
-    // Pip counts from every chosen nonbase card (leaders + keeps + picks).
-    const costTexts: string[] = [];
-    const nonbaseIds = new Set([
-      ...leaderIds,
-      ...keep.map((k) => k.cardId),
-      ...draft.picks.filter((p) => p.group !== "base").map((p) => p.cardId),
-    ]);
-    for (const id of nonbaseIds) {
-      const wire = wireById.get(id);
-      if (!wire) continue;
-      if (autofill.base.isBase({ primaryType: wire.primaryType, costValue: wire.costValue })) {
-        continue;
-      }
-      const cost = autofill.costTextOf(wire.attrs);
-      if (cost) costTexts.push(cost);
-    }
-    const rowByName = new Map(fillerRows.map((r) => [r.name, r]));
-    fillerPicks = autofill.base.fillers({ ciMask, n: draft.fillerNeed, costTexts }).flatMap((f) => {
-      const row = rowByName.get(f.name);
-      // A missing filler row (unresolvable name) becomes an honest
-      // shortfall note in finishShell, never a silent substitute.
-      return row
-        ? [
-            {
-              cardId: row.id,
-              name: row.name,
-              qty: f.qty,
-              cheapestUsd: row.cheapestUsd,
-              why: f.why,
-            },
-          ]
-        : [];
-    });
-  }
-
-  const shell = finishShell(draft, fillerPicks, {
-    zone: mainZone.id,
-    budgetUsd: perCardUsd,
-    ...(fromCollection ? { fromCollection } : {}),
-    ...(deckTotal ? { total: deckTotal } : {}),
-  });
-  // The fillers are assumed, never checked against the collection (the
-  // owner's decision 4): the adapter's line says so, first among the notes,
-  // whenever such a list holds any.
-  const fillerNote =
-    fromCollection &&
-    autofill.base.collectionNote !== undefined &&
-    shell.picks.some((p) => p.tier === "filler")
-      ? [autofill.base.collectionNote]
-      : [];
-
-  // Authoritative validation over keep + picks — same pure adapter code the
-  // editor runs. Same-card entries merge (kept basics + fillers).
-  const mergedEntries = new Map<string, DeckCardInput>();
-  for (const e of [
-    ...entries,
-    ...shell.picks.map((p) => ({ cardId: p.cardId, zone: p.zone, qty: p.qty, tags: [] })),
-  ]) {
-    const key = `${e.zone}\u0000${e.cardId}`;
-    const prev = mergedEntries.get(key);
-    if (prev) prev.qty += e.qty;
-    else mergedEntries.set(key, { ...e });
-  }
-  const usedIds = new Set([...mergedEntries.values()].map((e) => e.cardId));
-  const cardData = new Map<string, CardData>();
-  for (const wire of wires) {
-    if (usedIds.has(wire.id)) cardData.set(wire.id, wire);
-  }
-  const validation = adapter.validate(
-    toDeckSnapshot(adapter.id, formatDef, [...mergedEntries.values()]),
-    cardData,
-  );
 
   return noStoreJson({
     game,
     format,
-    seed: shell.seed,
-    picks: shell.picks,
-    groups: shell.groups,
-    notes: [...fillerNote, ...shell.notes, ...goalNotes],
-    totals: shell.totals,
-    issues: validation,
-    cards: wires.filter((w) => usedIds.has(w.id)),
+    seed: plan.seed,
+    picks: plan.picks,
+    groups: plan.groups,
+    notes: plan.notes,
+    totals: plan.totals,
+    issues: plan.issues,
+    cards: plan.cards,
     // Said only when asked: any other answer is the shape it always was.
-    ...(fromCollection ? { owned: { applied: true } } : {}),
+    ...(ownedBy !== undefined ? { owned: { applied: true } } : {}),
     // AUTOFILL-TOTAL: the whole deck against its total, and only with one.
-    ...(shell.deck ? { deck: shell.deck } : {}),
+    ...(plan.deck ? { deck: plan.deck } : {}),
   });
 }

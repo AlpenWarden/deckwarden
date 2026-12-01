@@ -44,7 +44,8 @@ function firstControlByte(bytes: Buffer): { line: number; byte: number } | null 
 const NUL_SEPARATOR_FILES = [
   "src/lib/decks/cards.ts",
   "src/lib/decks/editor-state.ts",
-  "src/app/api/decks/autofill/route.ts",
+  // Autofill's merge of kept and picked rows: in the route until 2026-11-30, when its plan moved here.
+  "src/lib/recommend/autofill-service.ts",
   "src/components/editor/autofill-sheet.tsx",
 ];
 
