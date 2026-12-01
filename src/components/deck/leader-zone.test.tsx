@@ -100,6 +100,40 @@ describe("LeaderZone", () => {
   });
 });
 
+describe("LeaderZone — the empty state as a group's first part (the reviewed plan's design idea 1)", () => {
+  const empty = (joined?: boolean) =>
+    render(
+      <LeaderZone
+        zone={commanderZone}
+        items={[]}
+        severity={new Map()}
+        onRemove={() => {}}
+        onPreview={() => {}}
+        onChooseLeader={() => {}}
+        adapter={getAdapter("mtg")}
+        joined={joined}
+      />,
+    );
+  const box = () => screen.getByText("No commander yet").parentElement!;
+
+  it("on its own it keeps its whole dashed outline", () => {
+    empty();
+    expect(box().className).toContain("border-dashed");
+    expect(box().className).toContain("rounded-lg");
+    expect(box().className).not.toContain("rounded-b-none");
+    expect(box().className).not.toContain("border-b-0");
+  });
+
+  it("joined, it gives up its bottom edge and lower corners; its actions are unchanged", () => {
+    empty(true);
+    expect(box().className).toContain("rounded-b-none");
+    expect(box().className).toContain("border-b-0");
+    const link = screen.getByRole("link", { name: "Browse commanders" });
+    expect(link.className).toContain("bg-primary");
+    expect(screen.getByRole("button", { name: "Search by name" })).toBeTruthy();
+  });
+});
+
 describe("LeaderZone — severity as text (R6)", () => {
   const item = {
     entry: { cardId: enel.id, zone: leaderZone.id, qty: 1, tags: [] },

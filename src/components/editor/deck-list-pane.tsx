@@ -82,6 +82,16 @@
  * "Add cards" stands beside it as the outline it was. The Y2b doors, Paste a
  * list, Start from a precon and Surprise me, are ghosts: the side doors.
  *
+ * 2026-11-30 (the reviewed plan's design idea 1, amending the rule above for
+ * a deck with no leader): an empty deck showed two green buttons, the
+ * leader zone's Browse link and "Add cards", in two separate boxes. While
+ * the leader zone is empty and offers its Browse link, that link is the one
+ * primary and "Add cards" is the outline beside the ghost doors; and while
+ * both the zone and the list are empty the two boxes are one group (one
+ * dashed outline, a hairline between its parts), so the first step reads
+ * first. Every action is still there, in the same tab order, and none is
+ * required: the search box keeps its focus and its keys.
+ *
  * PRECON-OWNED: `precon` puts "Do you own this precon?" (precon-line.tsx)
  * directly after the leader zone, the owner's alone. It arrives with the
  * list: in a saved deck's first paint, and in a precon draft's seed, where
@@ -377,6 +387,15 @@ export function DeckListPane({
     setError(onSetQty(zoneId, cardId, qty) ?? null);
   };
   const listed = rest.length > 0;
+  // The empty deck's one primary (design idea 1): the leader zone's Browse
+  // link while the zone is empty and offers one, the Autofill door once a
+  // leader is set (W9b), "Add cards" otherwise.
+  const leaderEmpty = leaderZoneDef !== undefined && leader.length === 0 && !seeding;
+  const browseLeads = leaderEmpty && Boolean(adapter.display.leaderBrowse && onChooseLeader);
+  const autofillLeads = Boolean(onAutofill) && leader.length > 0;
+  // Both prompts as one group: only while nothing stands between them (a
+  // precon's or a first list's line, the pane's own error line).
+  const startGroup = leaderEmpty && !listed && !precon && !firstList;
 
   // View / Group / Sort: one row from md; on a phone Group and Sort sit in the popover (U4a).
   const viewControl = (
@@ -520,6 +539,7 @@ export function DeckListPane({
           onBrowseLeader={onBrowseLeader}
           adapter={adapter}
           pending={seeding}
+          joined={startGroup && !error}
         />
       )}
 
@@ -587,7 +607,9 @@ export function DeckListPane({
       {!listed ? (
         // C8 copy fix (R1b): a phone has no "left" — R4 puts Search in a tab.
         <EmptyState
-          className="mt-4"
+          // The group's second part (design idea 1): flush under the leader
+          // zone's box, a hairline where its top edge was.
+          className={startGroup && !error ? "rounded-t-none [border-top-style:solid]" : "mt-4"}
           title="No cards yet"
           hint={maybeItems.length > 0 ? MAYBE_COPY.emptyDeckHint : "Add them from Search."}
           mark
@@ -606,11 +628,12 @@ export function DeckListPane({
                 </Button>
               ),
               // One primary (FRESH-UI-EDITOR): Add cards leads unless the
-              // Autofill door above it does, then it is the outline beside it.
+              // leader zone's Browse link or the Autofill door above it does,
+              // then it is the outline beside it.
               onAddCards && (
                 <Button
                   key="add"
-                  variant={onAutofill && leader.length > 0 ? "outline" : "default"}
+                  variant={browseLeads || autofillLeads ? "outline" : "default"}
                   size="sm"
                   className="pointer-coarse:min-h-11"
                   onClick={onAddCards}

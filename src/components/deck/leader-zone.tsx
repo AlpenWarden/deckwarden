@@ -48,6 +48,12 @@
  * away never moves the hit area), and squares up on a press before the
  * preview opens. A working surface, so less than the heroes' 6°; the rows
  * and the search results get none.
+ *
+ * 2026-11-30 (the reviewed plan's design idea 1): `joined` makes the empty
+ * state the first part of one group with the deck list's empty state under
+ * it. The box gives up its bottom edge and its lower corners, and the
+ * list's box closes the outline (deck-list-pane.tsx). Its actions are
+ * unchanged: Browse is the group's one primary.
  */
 import { ArrowRightIcon, XIcon } from "lucide-react";
 import Link from "next/link";
@@ -101,6 +107,8 @@ interface LeaderZoneProps {
   adapter?: GameAdapter;
   /** A URL seed is on its way (U3a): the card's box as a Skeleton instead of the empty state. */
   pending?: boolean;
+  /** The empty state is the first part of a group: the deck list's empty state follows as its second. */
+  joined?: boolean;
 }
 
 export function LeaderZone({
@@ -113,6 +121,7 @@ export function LeaderZone({
   onBrowseLeader,
   adapter,
   pending = false,
+  joined = false,
 }: LeaderZoneProps) {
   const noun = zone.label.toLowerCase();
   const isMac = useIsMac();
@@ -144,7 +153,7 @@ export function LeaderZone({
         </ul>
       ) : items.length === 0 ? (
         <EmptyState
-          className="mt-2 py-3"
+          className={cn("mt-2 py-3", joined && "rounded-b-none border-b-0")}
           title={`No ${noun} yet`}
           hint={
             // The keyboard half is a fine-pointer line (Y2a), ⌘ on a Mac.

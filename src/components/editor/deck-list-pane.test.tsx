@@ -731,6 +731,121 @@ describe("DeckListPane — one primary door in the empty state (FRESH-UI-EDITOR)
   });
 });
 
+describe("DeckListPane — the empty deck's two prompts as one group (the reviewed plan's design idea 1, 2026-11-30)", () => {
+  const doors = startDoors(mtg, COMMANDER);
+  const PRIMARY = "bg-primary";
+  const OUTLINE = "border-(--border-control)";
+  const optcg = getAdapter("optcg");
+  /** The editor's shape: the leader zone offers Browse and "Search by name". */
+  function draft(over: Partial<React.ComponentProps<typeof DeckListPane>> = {}) {
+    return render(
+      <DeckListPane
+        adapter={mtg}
+        format={COMMANDER}
+        entries={[]}
+        cards={new Map()}
+        issues={[]}
+        analytics={[]}
+        onSetQty={() => undefined}
+        onRemove={() => {}}
+        onPreview={() => {}}
+        onChooseLeader={() => {}}
+        onBrowseLeader={() => {}}
+        onAddCards={() => {}}
+        doors={doors}
+        onPasteList={() => {}}
+        onSurprise={() => {}}
+        extras={false}
+        {...over}
+      />,
+    );
+  }
+  /** The two empty boxes: the leader zone's and the list's. */
+  const boxes = () => ({
+    leader: screen.getByText(/^No (commander|leader) yet$/).parentElement!,
+    list: screen.getByText("No cards yet").parentElement!,
+  });
+  /** Every control of the pane that carries the primary fill. */
+  const primaries = (root: HTMLElement) =>
+    [...root.querySelectorAll<HTMLElement>("a, button")]
+      .filter((el) => el.className.includes(PRIMARY))
+      .map((el) => el.textContent);
+
+  it("Commander: Browse commanders is the one primary, Add cards the outline beside the ghost doors, in the same tab order", () => {
+    const { container } = draft();
+    expect(primaries(container)).toEqual(["Browse commanders"]);
+    const add = screen.getByRole("button", { name: "Add cards" });
+    expect(add.className).toContain(OUTLINE);
+    expect(add.className).not.toContain(PRIMARY);
+    // Every action is still there, and Tab meets them in the order it always did.
+    expect(
+      [...container.querySelectorAll<HTMLElement>("a, button")].map((el) => el.textContent),
+    ).toEqual([
+      "Browse commanders",
+      "Search by name",
+      "Add cards",
+      "Paste a list",
+      "Start from a precon",
+      "Surprise me",
+    ]);
+  });
+
+  it("One Piece: Browse leaders is the one primary, Add cards the outline, Paste a list a ghost", () => {
+    const format = optcg.formats[0];
+    const { container } = draft({ adapter: optcg, format, doors: startDoors(optcg, format) });
+    expect(primaries(container)).toEqual(["Browse leaders"]);
+    expect(screen.getByRole("button", { name: "Add cards" }).className).toContain(OUTLINE);
+    expect(screen.getByRole("button", { name: "Paste a list" })).toBeTruthy();
+  });
+
+  it("both empty: one dashed outline, the leader's box open at the bottom and the list's box closing it under a hairline", () => {
+    draft();
+    const { leader, list } = boxes();
+    expect(leader.className).toContain("rounded-b-none");
+    expect(leader.className).toContain("border-b-0");
+    expect(list.className).toContain("rounded-t-none");
+    expect(list.className).toContain("[border-top-style:solid]");
+    expect(list.className).not.toContain("mt-4");
+    // The second part sits directly under the first: nothing stands between them.
+    expect(leader.closest("section")!.nextElementSibling).toBe(list);
+  });
+
+  it("a card in the list and no leader: the leader's box stands alone, whole, with Browse still the primary", () => {
+    const sol = toEditorCard({ ...card({ name: "Sol Ring" }), id: "sol", image: null });
+    const { container } = draft({
+      entries: [{ cardId: "sol", zone: "main", qty: 1, tags: [] }],
+      cards: new Map([["sol", sol]]),
+    });
+    const leader = screen.getByText("No commander yet").parentElement!;
+    expect(leader.className).not.toContain("rounded-b-none");
+    expect(leader.className).not.toContain("border-b-0");
+    expect(screen.queryByText("No cards yet")).toBeNull();
+    expect(primaries(container)).toContain("Browse commanders");
+  });
+
+  it("a leader set: no group. The list's box is its own again, and Add cards leads where no Autofill door does", () => {
+    draft({ entries, cards });
+    const list = screen.getByText("No cards yet").parentElement!;
+    expect(list.className).toContain("mt-4");
+    expect(list.className).not.toContain("rounded-t-none");
+    expect(screen.getByRole("button", { name: "Add cards" }).className).toContain(PRIMARY);
+  });
+
+  it("a seed on its way: the Skeleton holds the zone, so nothing joins and Add cards is not demoted for a link that is not there", () => {
+    draft({ seeding: true, doors: [] });
+    expect(screen.queryByText("No commander yet")).toBeNull();
+    const list = screen.getByText("No cards yet").parentElement!;
+    expect(list.className).toContain("mt-4");
+    expect(screen.getByRole("button", { name: "Add cards" }).className).toContain(PRIMARY);
+  });
+
+  it("a zone with no Browse link (no Search by name callback): Add cards stays the primary, and the boxes still read as one group", () => {
+    const { container } = draft({ onChooseLeader: undefined });
+    expect(primaries(container)).toEqual(["Add cards"]);
+    expect(boxes().list.className).toContain("rounded-t-none");
+  });
+});
+
 describe("DeckListPane — the deck total rolls (ROLLING-NUMBERS)", () => {
   const sol = toEditorCard({
     ...card({ name: "Sol Ring", primaryType: "Artifact" }),
