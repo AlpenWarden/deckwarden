@@ -2542,24 +2542,24 @@ export function DeckEditor({
     return null;
   }, [router]);
 
-  // Version restore (P3.6): flush what's on screen first so the safety
-  // snapshot is the list the user sees, then re-hydrate from the server
-  // after the swap. The preview card may now be out of the deck — harmless.
-  const beforeRestore = useCallback(async () => {
-    await autosave.flush();
-  }, [autosave]);
+  // What everything cut from the SAVED list needs first: the screen saved.
+  // The game journal has asked this way since Y9a (the list a game keeps is
+  // the list on screen); a version and a restore ask the same since
+  // 2026-11-30 (the reviewed plan's finding 1): Save version freezes the
+  // saved list, and Restore keeps it as the safety version. flush() covers
+  // the debounce window and waits for every save already queued, but it
+  // swallows a failure, so the answer is the dirty flag: a save that failed
+  // leaves it set, and the dialog sends nothing and says so.
+  const saveScreenFirst = useCallback(async () => {
+    await flush();
+    return !isDirty();
+  }, [flush, isDirty]);
+  // Version restore (P3.6): re-hydrate from the server after the swap. The
+  // preview card may now be out of the deck — harmless.
   const afterRestore = useCallback(async () => {
     const deckId = deckIdRef.current;
     if (deckId) await hydrate(deckId);
   }, [hydrate]);
-
-  // The game journal (Y9a): flush first, so the list the game keeps is the
-  // list on screen — true once nothing unsaved is left. A save that fails
-  // leaves the deck dirty, and the dialog logs nothing.
-  const beforeLog = useCallback(async () => {
-    await flush();
-    return !isDirty();
-  }, [flush, isDirty]);
   // A game logged: the dialog closes so the toast's Undo is reachable (a
   // modal blocks it), and that Undo is the games route's DELETE — the game
   // and, when no other game was played with it, the snapshot it minted
@@ -3358,7 +3358,7 @@ export function DeckEditor({
               entries={entries}
               cards={cards}
               forkedFrom={forkedFrom}
-              onBeforeRestore={beforeRestore}
+              onBeforeVersion={saveScreenFirst}
               onRestored={afterRestore}
               onClose={() => setDialog(null)}
             />
@@ -3371,7 +3371,7 @@ export function DeckEditor({
               accountDeck={share.accountDeck}
               phone={tier === "phone"}
               finalFocus={moreRef}
-              onBeforeLog={beforeLog}
+              onBeforeLog={saveScreenFirst}
               onLogged={handleLogged}
               onClose={() => setDialog(null)}
             />

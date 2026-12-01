@@ -10,8 +10,16 @@
  *     snapshot is listed too, but never takes a slot, and stays while its
  *     games do (no Delete; the route refuses a version a game uses).
  *   - Versions list: note, date, card count; Compare (diff to the live
- *     list, via the pure diff), Restore (confirmed; the editor flushes
+ *     list, via the pure diff), Restore (confirmed; the editor saves
  *     pending edits first and re-hydrates after), Delete (confirmed).
+ *   - Both version actions wait for the save (2026-11-30, the reviewed
+ *     plan's finding 1). A version is cut from the SAVED list (Save version
+ *     freezes it; Restore keeps it as the safety version), so each first
+ *     asks the editor to save what is on screen (`onBeforeVersion`) and
+ *     sends nothing when that save failed: the dialog stays open and says
+ *     so, and pressing the action again is the retry. Before, Save version
+ *     posted at once (inside the debounce window the version missed the
+ *     newest edit) and Restore went out after a save that had failed.
  *   - Upstream (forks only): the credit line plus "their changes since you
  *     forked" (baseline v1 -> upstream's current list) and "your changes
  *     since forking" (baseline v1 -> live list).
@@ -82,6 +90,12 @@ export interface RestoreOutcome {
   cardsDropped: number;
 }
 
+/** The save a version needs failed: nothing was sent, and the action can be pressed again. */
+const NOT_SAVED = {
+  save: "Your latest changes didn't save, so no version was saved. Try again.",
+  restore: "Your latest changes didn't save, so nothing was restored. Try again.",
+} as const;
+
 function authHeaders(deckId: string): Record<string, string> {
   const token = getDeckToken(deckId);
   return { "Content-Type": "application/json", ...(token ? { [DECK_TOKEN_HEADER]: token } : {}) };
@@ -117,7 +131,7 @@ export function HistoryDialog({
   entries,
   cards,
   forkedFrom,
-  onBeforeRestore,
+  onBeforeVersion,
   onRestored,
   onClose,
 }: {
@@ -127,8 +141,12 @@ export function HistoryDialog({
   entries: readonly EditorEntry[];
   cards: ReadonlyMap<string, EditorCard>;
   forkedFrom: ForkCredit | null;
-  /** Flush pending autosaves so the safety snapshot captures what's on screen. */
-  onBeforeRestore: () => Promise<void>;
+  /**
+   * Save what's on screen before a version is cut from the saved list (Save
+   * version's snapshot, Restore's safety version): true once nothing unsaved
+   * is left, false when the save failed.
+   */
+  onBeforeVersion: () => Promise<boolean>;
   /** Re-hydrate the editor from the server after a restore. */
   onRestored: (outcome: RestoreOutcome) => Promise<void>;
   onClose: () => void;
@@ -209,6 +227,7 @@ export function HistoryDialog({
 
   const saveVersion = () =>
     run(async () => {
+      if (!(await onBeforeVersion())) throw new Error(NOT_SAVED.save);
       const res = await fetch(`/api/decks/${deckId}/versions`, {
         method: "POST",
         headers: authHeaders(deckId),
@@ -250,7 +269,7 @@ export function HistoryDialog({
       ) {
         return;
       }
-      await onBeforeRestore();
+      if (!(await onBeforeVersion())) throw new Error(NOT_SAVED.restore);
       const res = await fetch(`/api/decks/${deckId}/versions/${v.version}/restore`, {
         method: "POST",
         headers: authHeaders(deckId),

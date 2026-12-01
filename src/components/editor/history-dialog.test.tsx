@@ -3,10 +3,15 @@
  * played-snapshot tests — Y10 brings the rest, WAVE4 E's pin matrix):
  * loading with the ownership proof, Save version (its status, the cap and
  * the route's 409), Compare (the pure diff to the live list), Restore
- * (confirmed, flushed first, re-hydrated after, its notes), Delete
+ * (confirmed, saved first, re-hydrated after, its notes), Delete
  * (confirmed; the 409 for a version a game uses), the fork's upstream —
  * and Y10's "Played 3 · 2–1" per version and Save version's "No card
  * changes since vN" when the screen's list hashes like the newest version.
+ *
+ * 2026-11-30 (the reviewed plan's finding 1): Save version and Restore share
+ * one prerequisite, `onBeforeVersion`. Each waits for it before its POST,
+ * and when it answers false (the editor's save failed) sends nothing, keeps
+ * the dialog and the note, says so, and goes through on the next press.
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -104,11 +109,12 @@ function renderHistory({
   forkedFrom = null as ForkCredit | null,
 } = {}) {
   setVersions(versions, latestListHash);
-  const onBeforeRestore = vi.fn(async () => {});
+  const onBeforeVersion = vi.fn(async () => true);
   const onRestored = vi.fn(async () => {});
   const order: string[] = [];
-  onBeforeRestore.mockImplementation(async () => {
+  onBeforeVersion.mockImplementation(async () => {
     order.push("flush");
+    return true;
   });
   render(
     <HistoryDialog
@@ -117,13 +123,13 @@ function renderHistory({
       entries={entries}
       cards={new Map()}
       forkedFrom={forkedFrom}
-      onBeforeRestore={onBeforeRestore}
+      onBeforeVersion={onBeforeVersion}
       onRestored={onRestored}
       onClose={() => {}}
     />,
   );
   const dialog = screen.getByRole("dialog", { name: "Deck history" });
-  return { dialog, onBeforeRestore, onRestored, order };
+  return { dialog, onBeforeVersion, onRestored, order };
 }
 const rows = (dialog: HTMLElement) => within(dialog).getAllByRole("listitem");
 const loaded = (dialog: HTMLElement, text: string) =>
@@ -189,6 +195,48 @@ describe("HistoryDialog — Save version", () => {
   });
 });
 
+describe("HistoryDialog — Save version waits for the editor's save", () => {
+  it("asks the editor to save first, then posts", async () => {
+    const { dialog, onBeforeVersion, order } = renderHistory({
+      versions: [version(1, "saved", null)],
+    });
+    routes[`POST /api/decks/${DECK}/versions`] = () => {
+      order.push("post");
+      return reply(201, { version: 2, cardCount: 100, cap: 50 });
+    };
+    await loaded(dialog, "1 / 50");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save version" }));
+    await loaded(dialog, "Saved version 2 (100 cards).");
+    expect(onBeforeVersion).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(["flush", "post"]);
+  });
+
+  it("a save that failed cuts no version: it says so, keeps the note, and the next press goes through", async () => {
+    const { dialog, onBeforeVersion } = renderHistory({ versions: [version(1, "saved", null)] });
+    routes[`POST /api/decks/${DECK}/versions`] = () =>
+      reply(201, { version: 2, cardCount: 100, cap: 50 });
+    await loaded(dialog, "1 / 50");
+    const note = within(dialog).getByRole("textbox", { name: "Version note" });
+    fireEvent.change(note, { target: { value: "post-FNM" } });
+    const save = within(dialog).getByRole("button", { name: "Save version" });
+
+    onBeforeVersion.mockResolvedValueOnce(false);
+    fireEvent.click(save);
+    await loaded(dialog, "Your latest changes didn't save, so no version was saved. Try again.");
+    expect(calls().filter((c) => c.startsWith("POST"))).toEqual([]);
+    expect((note as HTMLInputElement).value).toBe("post-FNM");
+    // Nothing is left disabled: the same button is the retry.
+    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+
+    fireEvent.click(save);
+    await loaded(dialog, "Saved version 2 (100 cards).");
+    expect(dialog.textContent).not.toContain("didn't save");
+    expect(onBeforeVersion).toHaveBeenCalledTimes(2);
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;
+    expect(JSON.parse(post[1].body)).toEqual({ note: "post-FNM" });
+  });
+});
+
 describe("HistoryDialog — Compare, Restore, Delete", () => {
   it("Compare diffs the version to the live list, by name, and presses its button", async () => {
     routes[`GET /api/decks/${DECK}/versions/1`] = () =>
@@ -225,19 +273,19 @@ describe("HistoryDialog — Compare, Restore, Delete", () => {
 
   it("Restore asks first; declined, nothing is sent", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(false);
-    const { dialog, onBeforeRestore } = renderHistory({ versions: [version(1, "saved", null)] });
+    const { dialog, onBeforeVersion } = renderHistory({ versions: [version(1, "saved", null)] });
     await loaded(dialog, "Version 1");
     fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
     expect(window.confirm).toHaveBeenCalledWith(
       "Restore “Version 1”? The current list is saved as a new version first, so this can be undone.",
     );
-    expect(onBeforeRestore).not.toHaveBeenCalled();
+    expect(onBeforeVersion).not.toHaveBeenCalled();
     expect(calls().filter((c) => c.startsWith("POST"))).toEqual([]);
   });
 
-  it("Restore flushes first, posts, says what happened, reloads and re-hydrates the editor", async () => {
+  it("Restore saves first, posts, says what happened, reloads and re-hydrates the editor", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    const { dialog, onBeforeRestore, onRestored, order } = renderHistory({
+    const { dialog, onBeforeVersion, onRestored, order } = renderHistory({
       versions: [version(1, "saved", null)],
     });
     routes[`POST /api/decks/${DECK}/versions/1/restore`] = () => {
@@ -253,12 +301,42 @@ describe("HistoryDialog — Compare, Restore, Delete", () => {
     await loaded(dialog, "Version 1");
     fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(onRestored).toHaveBeenCalled());
-    expect(onBeforeRestore).toHaveBeenCalled();
+    expect(onBeforeVersion).toHaveBeenCalled();
     expect(order).toEqual(["flush", "post"]);
     expect(dialog.textContent).toContain(
       "Restored version 1; the previous list is version 2. 2 chosen printings no longer exist and fell back to the default printing. 1 card no longer exists in the card database and could not be restored.",
     );
     expect(calls().filter((c) => c === `GET /api/decks/${DECK}/versions`)).toHaveLength(2);
+  });
+
+  it("a save that failed restores nothing: it says so, nothing re-hydrates, and the next confirmed press goes through", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { dialog, onBeforeVersion, onRestored } = renderHistory({
+      versions: [version(1, "saved", null)],
+    });
+    routes[`POST /api/decks/${DECK}/versions/1/restore`] = () =>
+      reply(200, {
+        restoredVersion: 1,
+        safetyVersion: 2,
+        count: 100,
+        printingsReset: 0,
+        cardsDropped: 0,
+      });
+    await loaded(dialog, "Version 1");
+    const restore = within(dialog).getByRole("button", { name: "Restore" });
+
+    onBeforeVersion.mockResolvedValueOnce(false);
+    fireEvent.click(restore);
+    await loaded(dialog, "Your latest changes didn't save, so nothing was restored. Try again.");
+    expect(calls().filter((c) => c.startsWith("POST"))).toEqual([]);
+    expect(onRestored).not.toHaveBeenCalled();
+    await waitFor(() => expect((restore as HTMLButtonElement).disabled).toBe(false));
+
+    fireEvent.click(restore);
+    await waitFor(() => expect(onRestored).toHaveBeenCalledTimes(1));
+    expect(window.confirm).toHaveBeenCalledTimes(2);
+    expect(dialog.textContent).toContain("Restored version 1; the previous list is version 2.");
+    expect(dialog.textContent).not.toContain("didn't save");
   });
 
   it("a restore the route refuses (422) is said in its words, and nothing re-hydrates", async () => {

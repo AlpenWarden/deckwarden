@@ -1,0 +1,507 @@
+/**
+ * History in the editor, and the save queue behind it (2026-11-30, the
+ * reviewed plan's findings 1 and 2). A version is cut from the SAVED list:
+ * Save version freezes it, and Restore keeps it as the safety version before
+ * swapping. So both first save what is on screen, wait for every save
+ * already queued, and go no further when that save fails: the dialog stays
+ * open and says so, the list on screen and "Save failed" stay, and pressing
+ * the action again is the retry. Before, Save version posted straight away
+ * (inside the debounce window the version missed the newest edit) and
+ * Restore awaited a flush that swallows its own failure, so a restore could
+ * go out over an edit the server never got.
+ *
+ * The slot's half (finding 2): two saves queued, and the slot says "Saved"
+ * only when the second has answered; a first that fails is made good by a
+ * second that carries what the first could not.
+ */
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { CardWire } from "@/lib/decks/editor-state";
+import { card } from "@/lib/games/mtg/test-fixtures";
+import { MD_QUERY, WIDE_QUERY } from "./use-tier";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }),
+}));
+vi.mock("@/lib/auth-client", () => ({
+  authClient: { useSession: () => ({ data: null, isPending: false, error: null }) },
+}));
+
+import { DeckEditor } from "./deck-editor";
+
+function stubViewport(width: number) {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches: query === WIDE_QUERY ? width >= 1200 : query === MD_QUERY ? width >= 768 : false,
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+    })),
+  );
+}
+
+const artifact = (name: string, costValue: number): CardWire => ({
+  ...card({
+    name,
+    primaryType: "Artifact",
+    costValue,
+    attrs: { type_line: "Artifact", oracle_text: "", mana_cost: `{${costValue}}` },
+  }),
+  image: null,
+});
+const sol = artifact("Sol Ring", 1);
+const signet = artifact("Arcane Signet", 2);
+
+const row = (c: CardWire, qty = 1) => ({
+  cardId: c.id,
+  zone: "main",
+  qty,
+  tags: [] as string[],
+  printingId: null,
+  card: c,
+});
+/** The saved list the editor loads, and the list version 1 holds. */
+const SAVED = [row(sol), row(signet)];
+const VERSION_1 = [row(sol)];
+
+const versionRow = (version: number, note: string | null) => ({
+  version,
+  note,
+  kind: "saved",
+  createdAt: "2026-11-20T20:00:00.000Z",
+  cardCount: 2,
+  record: null,
+});
+
+/** A promise the test settles by hand. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+type Answer = { ok: boolean; status: number; json: () => Promise<unknown> };
+const answer = (status: number, body: unknown = {}): Answer => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => body,
+});
+
+const fetchMock = vi.fn();
+/** What the deck's GET says: the restore swaps it, as the server's list is swapped. */
+let serverList = SAVED;
+/** The answer to each cards PUT and each meta PATCH, in call order; past the end, 200. */
+let putAnswers: (Answer | Promise<Answer>)[] = [];
+let patchAnswers: (Answer | Promise<Answer>)[] = [];
+function route(input: RequestInfo | URL, init?: RequestInit) {
+  const url = String(input);
+  const method = init?.method ?? "GET";
+  if (url === "/api/decks/deck-1" && method === "GET") {
+    return answer(200, {
+      deck: {
+        id: "deck-1",
+        publicId: "abcdefgh1234",
+        game: "mtg",
+        format: "commander",
+        name: "Saved",
+        description: null,
+        notes: null,
+        visibility: "unlisted",
+        isOwner: true,
+        forkedFrom: null,
+        leaderIds: [],
+      },
+      cards: serverList,
+      owned: [],
+      hasCollection: false,
+    });
+  }
+  if (url === "/api/decks/deck-1/cards" && method === "PUT") {
+    return putAnswers.shift() ?? answer(200);
+  }
+  if (url === "/api/decks/deck-1" && method === "PATCH") {
+    return patchAnswers.shift() ?? answer(200);
+  }
+  if (url === "/api/decks/deck-1/versions" && method === "GET") {
+    return answer(200, {
+      versions: [versionRow(2, "post-FNM"), versionRow(1, null)],
+      currentVersion: 2,
+      cap: 50,
+      playedAllowance: 100,
+      latestListHash: null,
+    });
+  }
+  if (url === "/api/decks/deck-1/versions" && method === "POST") {
+    return answer(201, { version: 3, cardCount: 3 });
+  }
+  if (url === "/api/decks/deck-1/versions/1/restore" && method === "POST") {
+    serverList = VERSION_1;
+    return answer(200, {
+      restoredVersion: 1,
+      safetyVersion: 3,
+      count: 1,
+      printingsReset: 0,
+      cardsDropped: 0,
+    });
+  }
+  if (url.startsWith("/api/decks/deck-1/recommendations")) {
+    return answer(200, { recommendations: [] });
+  }
+  if (url.startsWith("/api/decks/deck-1/combos")) return answer(200, { combos: [], inDeck: [] });
+  return answer(200, {});
+}
+
+/** Every request so far, in order: "METHOD url". */
+const traffic = () =>
+  fetchMock.mock.calls.map(
+    ([url, init]) => `${(init as RequestInit | undefined)?.method ?? "GET"} ${String(url)}`,
+  );
+const count = (line: string) => traffic().filter((t) => t === line).length;
+const PUT = "PUT /api/decks/deck-1/cards";
+const PATCH = "PATCH /api/decks/deck-1";
+const CUT = "POST /api/decks/deck-1/versions";
+const RESTORE = "POST /api/decks/deck-1/versions/1/restore";
+const LOAD = "GET /api/decks/deck-1";
+/** The quantities the newest cards PUT carried, by card. */
+const lastPut = () => {
+  const [, init] = fetchMock.mock.calls
+    .filter(([, i]) => (i as RequestInit | undefined)?.method === "PUT")
+    .at(-1)!;
+  const body = JSON.parse((init as RequestInit).body as string) as {
+    cards: { cardId: string; qty?: number }[];
+  };
+  return Object.fromEntries(body.cards.map((c) => [c.cardId, c.qty ?? 1]));
+};
+
+async function settle(ms = 250) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+/** Poll with the faked timers (RTL's own polling rides setTimeout, which this file fakes). */
+async function pollFor<T>(query: () => T | null | undefined): Promise<T> {
+  const deadline = performance.now() + 2000;
+  for (;;) {
+    const found = query();
+    if (found) return found;
+    if (performance.now() > deadline) throw new Error("pollFor: never appeared within 2 s");
+    await settle(50);
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    });
+  }
+}
+
+const saveStatus = () =>
+  document.querySelector("[data-slot=save-slot]")?.getAttribute("data-status");
+const section = (label: string) =>
+  document.querySelector<HTMLElement>(`section[aria-label="${label}"]`)!;
+const deckSize = () => document.querySelector("[data-slot=deck-size]")?.textContent ?? "";
+const history = () => screen.queryByRole("dialog", { name: "Deck history" });
+
+/** Base UI menu triggers open on the pointer sequence, not a bare click. */
+function openMenu(trigger: HTMLElement) {
+  fireEvent.pointerDown(trigger, { pointerType: "mouse", button: 0 });
+  fireEvent.mouseDown(trigger, { button: 0 });
+  fireEvent.click(trigger, { button: 0 });
+}
+async function openHistory() {
+  openMenu(screen.getByRole("button", { name: "More" }));
+  const menu = await pollFor(() => screen.queryByRole("menu", { name: "More" }));
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "History" }));
+  const dialog = await pollFor(history);
+  await pollFor(() => (dialog.textContent?.includes("post-FNM") ? dialog : null));
+  return dialog;
+}
+/** The loaded editor with one unsaved edit: a second Sol Ring, inside the debounce window. */
+async function editedDeck() {
+  stubViewport(1440);
+  render(<DeckEditor deckId="deck-1" />);
+  await act(async () => {});
+  await act(async () => {});
+  fireEvent.click(within(section("Deck list")).getByRole("button", { name: "One more Sol Ring" }));
+  expect(saveStatus()).toBe("dirty");
+}
+const pressSaveVersion = (dialog: HTMLElement) =>
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save version" }));
+/** Version 1's Restore (the list is newest first). */
+const pressRestore = (dialog: HTMLElement) =>
+  fireEvent.click(within(dialog).getAllByRole("button", { name: "Restore" })[1]);
+const says = (dialog: HTMLElement, text: string) =>
+  pollFor(() => (dialog.textContent?.includes(text) ? dialog : null));
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  serverList = SAVED;
+  putAnswers = [];
+  patchAnswers = [];
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(route);
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  window.localStorage.clear();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+});
+
+describe("DeckEditor — History waits for the save (the reviewed plan's finding 1)", () => {
+  it("Save version inside the debounce window saves the edit first, then cuts the version", async () => {
+    await editedDeck();
+    const dialog = await openHistory();
+    // Still inside the window: nothing has been sent, and the slot says so.
+    expect(saveStatus()).toBe("dirty");
+    expect(count(PUT)).toBe(0);
+
+    pressSaveVersion(dialog);
+    await says(dialog, "Saved version 3 (3 cards).");
+    const sent = traffic();
+    expect(sent.indexOf(PUT)).toBeGreaterThan(-1);
+    expect(sent.indexOf(CUT)).toBeGreaterThan(sent.indexOf(PUT));
+    expect(lastPut()[sol.id]).toBe(2);
+    expect(count(PUT)).toBe(1);
+    expect(saveStatus()).toBe("saved");
+  });
+
+  it("Save version after a failed save cuts no version: the dialog stays and says so, the note is kept, and pressing again saves and cuts it", async () => {
+    putAnswers = [answer(500)];
+    await editedDeck();
+    const dialog = await openHistory();
+    const note = within(dialog).getByRole("textbox", { name: "Version note" });
+    fireEvent.change(note, { target: { value: "before the swap" } });
+
+    pressSaveVersion(dialog);
+    await pollFor(() => dialog.textContent?.includes("didn't save") || count(CUT) > 0 || null);
+    expect(count(PUT)).toBe(1);
+    expect(count(CUT)).toBe(0);
+    expect(dialog.textContent).toContain(
+      "Your latest changes didn't save, so no version was saved. Try again.",
+    );
+    expect(history()).not.toBeNull();
+    expect((note as HTMLInputElement).value).toBe("before the swap");
+    // The editor behind the dialog: the list on screen, and the failure in the slot.
+    expect(saveStatus()).toBe("error");
+    expect(deckSize()).toContain("3 / 100");
+
+    // The retry: the same button. The save goes again, and only then the version.
+    pressSaveVersion(dialog);
+    await says(dialog, "Saved version 3 (3 cards).");
+    expect(count(PUT)).toBe(2);
+    expect(count(CUT)).toBe(1);
+    expect(lastPut()[sol.id]).toBe(2);
+    expect(dialog.textContent).not.toContain("didn't save");
+    expect(saveStatus()).toBe("saved");
+    const body = JSON.parse(
+      (
+        fetchMock.mock.calls.find(
+          ([url, init]) =>
+            String(url) === "/api/decks/deck-1/versions" &&
+            (init as RequestInit | undefined)?.method === "POST",
+        )![1] as RequestInit
+      ).body as string,
+    ) as { note: string };
+    expect(body.note).toBe("before the swap");
+  });
+
+  it("Restore after a failed save restores nothing: the list on screen stays, with Save failed; pressing again saves, restores and re-hydrates", async () => {
+    putAnswers = [answer(500)];
+    await editedDeck();
+    const dialog = await openHistory();
+
+    pressRestore(dialog);
+    await pollFor(() => dialog.textContent?.includes("didn't save") || count(RESTORE) > 0 || null);
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(count(PUT)).toBe(1);
+    // The reproduction: before the fix this restore went out over the unsaved edit.
+    expect(count(RESTORE)).toBe(0);
+    expect(count(LOAD)).toBe(1);
+    expect(dialog.textContent).toContain(
+      "Your latest changes didn't save, so nothing was restored. Try again.",
+    );
+    expect(history()).not.toBeNull();
+    expect(saveStatus()).toBe("error");
+    expect(deckSize()).toContain("3 / 100");
+
+    // The retry: confirmed again, the edit saved first, then the swap and the re-hydrate.
+    pressRestore(dialog);
+    await says(dialog, "Restored version 1; the previous list is version 3.");
+    expect(window.confirm).toHaveBeenCalledTimes(2);
+    const sent = traffic();
+    expect(count(PUT)).toBe(2);
+    expect(lastPut()[sol.id]).toBe(2);
+    expect(sent.lastIndexOf(PUT)).toBeLessThan(sent.indexOf(RESTORE));
+    expect(sent.lastIndexOf(LOAD)).toBeGreaterThan(sent.indexOf(RESTORE));
+    expect(count(LOAD)).toBe(2);
+    await pollFor(() => (deckSize().includes("1 / 100") ? true : null));
+    expect(saveStatus()).toBe("saved");
+    // The restored list is the saved one: no save follows it.
+    await settle(1500);
+    expect(count(PUT)).toBe(2);
+  });
+
+  it("Restore with an unsaved edit: confirmed, the edit saved, then the restore and the re-hydrate", async () => {
+    await editedDeck();
+    const dialog = await openHistory();
+    pressRestore(dialog);
+    await says(dialog, "Restored version 1; the previous list is version 3.");
+    const sent = traffic();
+    expect(sent.indexOf(PUT)).toBeGreaterThan(-1);
+    expect(sent.indexOf(RESTORE)).toBeGreaterThan(sent.indexOf(PUT));
+    expect(sent.lastIndexOf(LOAD)).toBeGreaterThan(sent.indexOf(RESTORE));
+    expect(lastPut()[sol.id]).toBe(2);
+  });
+
+  it("with nothing unsaved, neither action sends a save of its own; a cancelled confirm sends nothing", async () => {
+    stubViewport(1440);
+    render(<DeckEditor deckId="deck-1" />);
+    await act(async () => {});
+    await act(async () => {});
+    const dialog = await openHistory();
+    pressSaveVersion(dialog);
+    await says(dialog, "Saved version 3 (3 cards).");
+    expect(count(CUT)).toBe(1);
+
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    pressRestore(dialog);
+    await settle();
+    expect(count(RESTORE)).toBe(0);
+
+    pressRestore(dialog);
+    await says(dialog, "Restored version 1; the previous list is version 3.");
+    expect(count(RESTORE)).toBe(1);
+    expect(count(PUT)).toBe(0);
+    expect(count(PATCH)).toBe(0);
+  });
+
+  it("a save in flight and a second one queued: Save version waits for both before it cuts", async () => {
+    const first = deferred<Answer>();
+    const second = deferred<Answer>();
+    putAnswers = [first.promise, second.promise];
+    await editedDeck();
+    // The debounce runs out: the first save is out and unanswered.
+    await settle(1000);
+    expect(count(PUT)).toBe(1);
+    expect(saveStatus()).toBe("saving");
+    // A second edit while it is out, then History inside that edit's window.
+    fireEvent.click(
+      within(section("Deck list")).getByRole("button", { name: "One more Arcane Signet" }),
+    );
+    const dialog = await openHistory();
+    pressSaveVersion(dialog);
+    await settle();
+    // Queued behind the first save: no second PUT yet, and no version.
+    expect(count(PUT)).toBe(1);
+    expect(count(CUT)).toBe(0);
+
+    await act(async () => {
+      first.resolve(answer(200));
+    });
+    await settle();
+    // The first answered. The second is out now; the slot has not said Saved, and no version is cut.
+    expect(count(PUT)).toBe(2);
+    expect(saveStatus()).toBe("saving");
+    expect(count(CUT)).toBe(0);
+
+    await act(async () => {
+      second.resolve(answer(200));
+    });
+    await says(dialog, "Saved version 3 (3 cards).");
+    expect(count(CUT)).toBe(1);
+    expect(lastPut()).toEqual({ [sol.id]: 2, [signet.id]: 2 });
+    expect(saveStatus()).toBe("saved");
+  });
+});
+
+describe("DeckEditor — the save slot and two queued saves (the reviewed plan's finding 2)", () => {
+  it("the slot says Saved only once the second save has answered", async () => {
+    const first = deferred<Answer>();
+    const second = deferred<Answer>();
+    putAnswers = [first.promise, second.promise];
+    await editedDeck();
+    await settle(1000);
+    expect(count(PUT)).toBe(1);
+    // An edit while the first save is out, and its own debounce: the second save queues.
+    fireEvent.click(
+      within(section("Deck list")).getByRole("button", { name: "One more Arcane Signet" }),
+    );
+    expect(saveStatus()).toBe("dirty");
+    await settle(1000);
+    expect(count(PUT)).toBe(1);
+    expect(saveStatus()).toBe("saving");
+
+    await act(async () => {
+      first.resolve(answer(200));
+    });
+    await settle();
+    expect(count(PUT)).toBe(2);
+    expect(saveStatus()).toBe("saving");
+
+    await act(async () => {
+      second.resolve(answer(200));
+    });
+    await settle();
+    expect(saveStatus()).toBe("saved");
+    expect(lastPut()).toEqual({ [sol.id]: 2, [signet.id]: 2 });
+  });
+
+  it("a first save that fails is made good by the second: it sends what the first could not, and the slot ends on Saved", async () => {
+    const rename = deferred<Answer>();
+    patchAnswers = [rename.promise];
+    stubViewport(1440);
+    render(<DeckEditor deckId="deck-1" />);
+    await act(async () => {});
+    await act(async () => {});
+    // The first save: a rename, out and unanswered.
+    fireEvent.change(screen.getByRole("textbox", { name: "Deck name" }), {
+      target: { value: "Renamed" },
+    });
+    await settle(1000);
+    expect(count(PATCH)).toBe(1);
+    // The second save queues behind it: a card edit and its debounce.
+    fireEvent.click(
+      within(section("Deck list")).getByRole("button", { name: "One more Sol Ring" }),
+    );
+    await settle(1000);
+    expect(count(PUT)).toBe(0);
+    expect(saveStatus()).toBe("saving");
+
+    // The rename fails. The second save is still to come, so the slot does not say Save failed.
+    await act(async () => {
+      rename.resolve(answer(500));
+    });
+    await settle();
+    expect(saveStatus()).toBe("saved");
+    // The second save sent the list AND the rename the server never acknowledged.
+    expect(count(PUT)).toBe(1);
+    expect(count(PATCH)).toBe(2);
+    const renames = fetchMock.mock.calls
+      .filter(
+        ([url, init]) =>
+          String(url) === "/api/decks/deck-1" &&
+          (init as RequestInit | undefined)?.method === "PATCH",
+      )
+      .map(([, init]) => JSON.parse((init as RequestInit).body as string) as { name?: string });
+    expect(renames.map((r) => r.name)).toEqual(["Renamed", "Renamed"]);
+    // Nothing is left to send.
+    await settle(1500);
+    expect(count(PUT)).toBe(1);
+    expect(count(PATCH)).toBe(2);
+  });
+});
