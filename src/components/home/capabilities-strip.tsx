@@ -1,16 +1,23 @@
 /**
  * What Deckwarden does (R5a, §2 item 5; an offset list since U5, WAVE5 D6
- * section 6): five plain items, copy only for features that have shipped —
- * validation (P1.x), Commander Spellbook combos (P2.5, Magic), share pages
- * (P1.7/P2.6), sample hands (P2.7, both games — seven cards for Magic, five
- * for One Piece since P4.6), and tournament finishes (P3.5 Topdeck.gg, P4.5
- * Limitless). The serif heading sits on the left and the items in the right
- * half under a gold rule, as a description list (title, body): no cards, no
- * per-item headings. The titles are D6's plain ones; the bodies are R5a's
- * (U9 owns their dashes). Cold-start rule: no numbers, no testimonials.
+ * section 6; an index since 2026-11-30): five plain items, copy only for
+ * features that have shipped — validation (P1.x), Commander Spellbook combos
+ * (P2.5, Magic), share pages (P1.7/P2.6), sample hands (P2.7, both games —
+ * seven cards for Magic, five for One Piece since P4.6), and tournament
+ * finishes (P3.5 Topdeck.gg, P4.5 Limitless). The titles are D6's plain
+ * ones; the bodies are R5a's (U9 owns their dashes). Cold-start rule: no
+ * numbers, no testimonials.
+ *
+ * 2026-11-30 (the reviewed plan's design idea 3; Monocle's index as the
+ * reference): the heading stood alone in the left half of a desktop row
+ * while all five items stacked in the right half. It now sits above them,
+ * and each item is one ruled row: its title in the serif on the left (the
+ * ladder's small step, as the home shelves' h3s), its explanation in the
+ * sans beside it at a reading width; below `md` each pair stacks. Still a
+ * description list (title, body), still no cards and no per-item headings:
+ * a title is a `dt`. A gold rule opens the list as before; hairlines part
+ * the rows.
  */
-import { cn } from "@/lib/utils";
-
 const CAPABILITIES: Array<{ title: string; body: string }> = [
   {
     title: "Legality checks",
@@ -36,16 +43,16 @@ const CAPABILITIES: Array<{ title: string; body: string }> = [
 
 export function CapabilitiesStrip({ className }: { className?: string }) {
   return (
-    <section
-      aria-label="What Deckwarden does"
-      className={cn("grid gap-8 md:grid-cols-2 md:gap-12", className)}
-    >
+    <section aria-label="What Deckwarden does" className={className}>
       <h2 className="type-section">What Deckwarden does</h2>
-      <dl className="border-gold/30 space-y-5 border-t pt-6">
+      <dl className="border-gold/30 mt-6 divide-y border-t">
         {CAPABILITIES.map((c) => (
-          <div key={c.title}>
-            <dt className="font-medium">{c.title}</dt>
-            <dd className="text-muted-foreground mt-1 text-sm">{c.body}</dd>
+          <div
+            key={c.title}
+            className="grid gap-x-12 gap-y-1 py-4 last:pb-0 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:items-baseline"
+          >
+            <dt className="type-small">{c.title}</dt>
+            <dd className="type-body text-muted-foreground max-w-reading">{c.body}</dd>
           </div>
         ))}
       </dl>
