@@ -139,23 +139,76 @@ describe("EditorHeader", () => {
     }
   });
 
-  it("a change of label is a two-layer cross-fade: the old words on a ::before (data-was), never in the text; the first paint doesn't fade (U2)", () => {
+  it("the slot's one transition is the confirmation: into Saved the old words fade out on a ::before (data-was) and the check zooms in; every other change swaps at once, and the first paint never fades (U2, kept for the confirmation since 2026-11-30)", () => {
     const face = () => document.querySelector('[data-slot="save-slot"] > span') as HTMLElement;
     const { rerender } = render(header({ saveStatus: "saved" }));
     expect(face().hasAttribute("data-was")).toBe(false);
     expect(face().className).not.toContain("animate-dw-in");
+    // An edit: the label swaps at once. No outgoing layer, no fade.
     rerender(header({ saveStatus: "dirty" }));
-    expect(face().dataset.was).toBe("Saved");
     expect(face().textContent).toBe("Unsaved…");
+    expect(face().hasAttribute("data-was")).toBe(false);
+    expect(face().className).not.toContain("animate-dw-in");
+    expect(face().className).not.toContain("before:animate-dw-out");
+    expect(face().className).toContain("relative");
+    const slot = document.querySelector('[data-slot="save-slot"]') as HTMLElement;
+    expect(slot.className).toContain("h-7 w-36");
+    // The save lands: the cross-fade, the old words on the ::before only, and the check's zoom.
+    rerender(header({ saveStatus: "saved" }));
+    expect(face().textContent).toBe("Saved");
+    expect(face().dataset.was).toBe("Unsaved…");
     expect(face().className).toContain("animate-dw-in");
     expect(face().className).toContain("before:animate-dw-out");
     expect(face().className).toContain("before:content-[attr(data-was)_/_'']");
-    expect(face().className).toContain("relative"); // the ::before's box
-    const slot = document.querySelector('[data-slot="save-slot"]') as HTMLElement;
-    expect(slot.className).toContain("h-7 w-36");
-    rerender(header({ saveStatus: "saved" }));
-    expect(face().dataset.was).toBe("Unsaved…");
     expect(face().querySelector("svg")!.getAttribute("class")).toContain("[--dw-scale:0.5]");
+  });
+
+  it("each state has its mark before the words: an open circle for Unsaved…, a half-filled one for Saving…, the check for Saved; Draft and Save failed have none (design idea 4)", () => {
+    vi.useFakeTimers();
+    try {
+      const slot = () => document.querySelector('[data-slot="save-slot"]') as HTMLElement;
+      const marks = () =>
+        [...slot().querySelectorAll("svg")].map((svg) => svg.getAttribute("data-mark"));
+      const { rerender } = render(header({ draft: true }));
+      expect(slot().textContent).toBe("Draft");
+      expect(marks()).toEqual([]);
+
+      rerender(header({ draft: true, saveStatus: "dirty" }));
+      expect(slot().textContent).toBe("Unsaved…");
+      expect(marks()).toEqual(["unsaved"]);
+      const open = slot().querySelector('svg[data-mark="unsaved"]')!;
+      expect(open.getAttribute("aria-hidden")).toBe("true");
+      expect(open.querySelectorAll("circle")).toHaveLength(1);
+      expect(open.querySelector("path")).toBeNull();
+
+      // A save inside its first 300 ms still reads Unsaved…, with that label's mark.
+      rerender(header({ saveStatus: "saving" }));
+      expect(slot().textContent).toBe("Unsaved…");
+      expect(marks()).toEqual(["unsaved"]);
+      act(() => vi.advanceTimersByTime(SAVING_LABEL_AFTER_MS));
+      expect(slot().textContent).toBe("Saving…");
+      expect(marks()).toEqual(["saving"]);
+      const half = slot().querySelector('svg[data-mark="saving"]')!;
+      expect(half.getAttribute("aria-hidden")).toBe("true");
+      expect(half.querySelector("path")!.getAttribute("fill")).toBe("currentColor");
+      // The same 14 px box as the check, in the label's color.
+      expect(half.getAttribute("class")).toContain("size-3.5");
+
+      rerender(header({ saveStatus: "saved" }));
+      expect(slot().textContent).toBe("Saved");
+      expect(marks()).toEqual(["saved"]);
+      expect(slot().querySelector('svg[data-mark="saved"]')!.getAttribute("aria-hidden")).toBe(
+        "true",
+      );
+
+      rerender(header({ saveStatus: "error" }));
+      expect(slot().textContent).toBe("Save failedRetry");
+      expect(marks()).toEqual([]);
+      // The slot is still the one live region, and the marks add no words to it.
+      expect(slot().getAttribute("aria-live")).toBe("polite");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a draft at rest says Draft (titled, no check, data-draft) in the same w-36 slot; data-status keeps the autosave state (Y2a)", () => {
@@ -451,10 +504,10 @@ describe("EditorHeader — the phone header (U4a, WAVE5 D5)", () => {
   });
 
   it("on phones the outgoing save label anchors to the slot's left edge, as the label does", () => {
-    const { rerender } = render(header({ saveStatus: "saved" }));
-    rerender(header({ saveStatus: "dirty" }));
+    const { rerender } = render(header({ saveStatus: "dirty" }));
+    rerender(header({ saveStatus: "saved" }));
     const face = document.querySelector('[data-slot="save-slot"] > span') as HTMLElement;
-    expect(face.dataset.was).toBe("Saved");
+    expect(face.dataset.was).toBe("Unsaved…");
     expect(face.className).toContain("before:right-0");
     expect(face.className).toContain("max-md:before:right-auto max-md:before:left-0");
   });

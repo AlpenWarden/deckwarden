@@ -300,6 +300,17 @@ export const SAVING_LABEL_AFTER_MS = 300;
  * slot to "Unsaved…" like any other, and the minted row ends the draft.
  * On phones (U4a) the box sits under the name with its label left-aligned,
  * the outgoing label anchored to the same left edge.
+ *
+ * 2026-11-30 (the reviewed plan's design idea 4): each state has a mark
+ * before its words, so a pending edit and a save the server has taken read
+ * apart at a glance: an open circle for "Unsaved…", a half-filled one for
+ * "Saving…", the check for "Saved". "Draft" has none (nothing was earned),
+ * and "Save failed" stays in words beside Retry. The marks are decoration:
+ * the label is still the live text. Motion is kept for the confirmation:
+ * U2's cross-fade and the check's zoom run only when the label turns to
+ * "Saved"; every other change of label swaps at once (a mark has no
+ * outgoing layer to fade with its words). "Saved" itself only appears once
+ * the newest queued save has answered (use-autosave.ts, finding 2).
  */
 function SaveIndicator({
   status,
@@ -338,7 +349,8 @@ function SaveIndicator({
     was: null,
   });
   if (faces.now !== label) setFaces({ now: label, was: faces.now });
-  const fading = faces.was !== null;
+  // The one transition: a label that turned to "Saved" (never the first paint).
+  const confirming = faces.was !== null && label === "Saved";
   return (
     <span
       data-slot="save-slot"
@@ -358,22 +370,50 @@ function SaveIndicator({
       ) : (
         <span
           key={label}
-          data-was={fading ? faces.was : undefined}
+          data-was={confirming ? faces.was : undefined}
           className={cn(
             "text-muted-foreground relative inline-flex items-center gap-1",
-            fading &&
+            confirming &&
               "animate-dw-in before:absolute before:top-0 before:right-0 before:whitespace-nowrap before:animate-dw-out before:content-[attr(data-was)_/_''] max-md:before:right-auto max-md:before:left-0",
           )}
         >
+          {label === "Unsaved…" && <SaveMark state="unsaved" />}
+          {label === "Saving…" && <SaveMark state="saving" />}
           {label === "Saved" && (
             <CheckIcon
               aria-hidden
-              className={cn("size-3.5", fading && "animate-dw-in [--dw-scale:0.5]")}
+              data-mark="saved"
+              className={cn("size-3.5", confirming && "animate-dw-in [--dw-scale:0.5]")}
             />
           )}
           {label}
         </span>
       )}
     </span>
+  );
+}
+
+/**
+ * The pending marks of the save slot (design idea 4): the check's 14 px box
+ * and the label's color. An open circle while an edit waits, the same circle
+ * half filled while a slow save is out. Still: the slot's one motion is the
+ * confirmation's.
+ */
+function SaveMark({ state }: { state: "unsaved" | "saving" }) {
+  return (
+    <svg
+      aria-hidden
+      data-mark={state}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      className="size-3.5 shrink-0"
+    >
+      <circle cx="8" cy="8" r="5.25" />
+      {state === "saving" && (
+        <path d="M8 2.75a5.25 5.25 0 0 1 0 10.5Z" fill="currentColor" stroke="none" />
+      )}
+    </svg>
   );
 }
