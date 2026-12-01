@@ -210,7 +210,7 @@ describe("theme tokens ↔ globals.css", () => {
     expect(css).toContain("--animate-ring-glow: ring-glow 400ms var(--ease-settle-400) 1 both;");
   });
 
-  it("the reduced-motion exception: five surfaces fade 150 ms on opacity, nothing moves, nothing is un-positioned (U2, F7)", () => {
+  it("the reduced-motion exception: four surfaces fade 150 ms on opacity, nothing moves, nothing is un-positioned (U2, F7); the save slot changes at once", () => {
     const media =
       css.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n  \}/)?.[1] ?? "";
     // After the * rule, inside the same block.
@@ -222,11 +222,12 @@ describe("theme tokens ↔ globals.css", () => {
       '[data-slot="alert-dialog-content"]',
       '[data-slot="drawer-popup"]',
       '[data-slot="toast"]',
-      '[data-slot="save-slot"] *',
-      '[data-slot="save-slot"] *::before',
     ]) {
       expect(media, slot).toContain(slot);
     }
+    // The save slot left the exception on 2026-12-01 (the reviewed plan's
+    // design idea 4): the * rule ends its one transition at once.
+    expect(media).not.toContain("save-slot");
     for (const decl of [
       "transition-property: opacity !important;",
       "transition-duration: 150ms !important;",

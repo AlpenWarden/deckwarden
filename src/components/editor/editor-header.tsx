@@ -302,8 +302,9 @@ export const SAVING_LABEL_AFTER_MS = 300;
  * label fades in on the settle-250 curve while the old one fades out on top
  * of it — a `::before` that reads `data-was`, so the slot's text stays the
  * one live label and the outgoing words are never announced. The first
- * paint doesn't fade, the check zooms in on "Saved", and reduced motion
- * keeps the cross-fade at 150 ms on opacity (globals.css). "Saving…" waits
+ * paint doesn't fade, the check zooms in on "Saved", and under reduced
+ * motion the label changes at once (globals.css; a 150 ms opacity fade
+ * until 2026-12-01). "Saving…" waits
  * for SAVING_LABEL_AFTER_MS (a flag the save sets, not a delay on the
  * label), so a quick save never flashes it; `data-status` is always the
  * real state. The live region announces the change as before. A draft

@@ -537,21 +537,21 @@
       animation: none !important;
     }
     /* The exception (U2, F7; Apple's reduced motion is a gentler cross-fade,
-       not a pop): the five surfaces whose appearance would otherwise blink
-       in — a dialog, an alert dialog, the drawer, a toast and the editor's
-       save slot (its two layers and the saved check) — fade on opacity for
-       150 ms, linear. Movement stays off: only opacity transitions (a
-       transform or translate change lands at once), and the dw-in / dw-out
-       parameters are pinned to a plain fade. Position is NOT zeroed — the
-       dialogs centre by translate, the drawer follows the finger by
-       transform and the toasts stack by transform. A [data-slot] selector
-       outranks the * rule above inside the same !important layer. */
+       not a pop): the four surfaces whose appearance would otherwise blink
+       in — a dialog, an alert dialog, the drawer and a toast — fade on
+       opacity for 150 ms, linear. Movement stays off: only opacity
+       transitions (a transform or translate change lands at once), and the
+       dw-in / dw-out parameters are pinned to a plain fade. Position is NOT
+       zeroed — the dialogs centre by translate, the drawer follows the
+       finger by transform and the toasts stack by transform. A [data-slot]
+       selector outranks the * rule above inside the same !important layer.
+       The editor's save slot was the fifth until 2026-12-01: its label now
+       changes at once under reduced motion, by the * rule above (the
+       reviewed plan's design idea 4, on the owner's word). */
     [data-slot="dialog-content"],
     [data-slot="alert-dialog-content"],
     [data-slot="drawer-popup"],
-    [data-slot="toast"],
-    [data-slot="save-slot"] *,
-    [data-slot="save-slot"] *::before {
+    [data-slot="toast"] {
       transition-property: opacity !important;
       transition-duration: 150ms !important;
       transition-timing-function: linear !important;
