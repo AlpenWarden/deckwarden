@@ -16,13 +16,14 @@ import { z } from "zod";
 
 import { getDb, schema } from "@/db";
 import { GAME_ID } from "@/db/seed-data";
+import { playableGameSchema } from "@/lib/api/playable-game";
 import { notTokenSql } from "@/lib/cards/tokens-sql";
 import { getAdapter } from "@/lib/games/registry";
 
 export const dynamic = "force-dynamic";
 
 const QUERY = z.object({
-  game: z.enum(["mtg", "optcg"]).default("mtg"),
+  game: playableGameSchema.default("mtg"),
   field: z.string().min(1).max(40),
 });
 

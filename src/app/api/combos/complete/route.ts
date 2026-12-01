@@ -38,6 +38,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { badRequest } from "@/lib/api/json";
+import { playableGameSchema } from "@/lib/api/playable-game";
 import { FACTS_ID, FACTS_MAX_IDS, factsPath } from "@/lib/brackets/facts";
 import { loadBracketFreshness } from "@/lib/brackets/freshness";
 import { loadCompleteCombos } from "@/lib/combos/queries";
@@ -50,7 +51,7 @@ export const dynamic = "force-dynamic";
 const CACHE = { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" };
 
 const QUERY = z.object({
-  game: z.enum(["mtg", "optcg"]),
+  game: playableGameSchema,
   ids: z
     .string()
     .min(1)

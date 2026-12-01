@@ -17,6 +17,7 @@ import { z } from "zod";
 
 import { findFormat } from "@/db/seed-data";
 import { noStoreJson } from "@/lib/api/json";
+import { playableGameSchema } from "@/lib/api/playable-game";
 import { loadCardWires } from "@/lib/cards/wire";
 import { clientIp } from "@/lib/decks/access";
 import { getAdapter } from "@/lib/games/registry";
@@ -25,7 +26,7 @@ import { enforceRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
-const QUERY = z.object({ game: z.enum(["mtg", "optcg"]) });
+const QUERY = z.object({ game: playableGameSchema });
 
 export async function GET(request: NextRequest) {
   const limited = await enforceRateLimit(RATE_LIMITS.leadersRandom(clientIp(request.headers)));

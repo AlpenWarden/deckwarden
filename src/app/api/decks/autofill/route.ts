@@ -84,6 +84,7 @@ import { z } from "zod";
 
 import { findFormat, GAME_ID } from "@/db/seed-data";
 import { badRequest, noStoreJson, parseJsonBody } from "@/lib/api/json";
+import { playableGameSchema } from "@/lib/api/playable-game";
 import { getSessionUserId } from "@/lib/auth";
 import { loadCardWires } from "@/lib/cards/wire";
 import { hasCollection } from "@/lib/collection/owned";
@@ -119,7 +120,7 @@ const BASE_POOL = 150;
 const BASE_TOURNAMENT_POOL = 100;
 
 const BODY = z.object({
-  game: z.enum(["mtg", "optcg"]),
+  game: playableGameSchema,
   format: z.string().max(40),
   leaderIds: z.array(z.uuid()).min(1).max(2),
   keep: z

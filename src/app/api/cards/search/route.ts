@@ -80,6 +80,7 @@ import { z } from "zod";
 
 import { getDb, schema } from "@/db";
 import { findFormat, GAME_ID } from "@/db/seed-data";
+import { playableGameSchema } from "@/lib/api/playable-game";
 import { embeddablePrintingImageUrl } from "@/lib/cards/images";
 import { searchIdPrefix } from "@/lib/cards/resolve-token";
 import { notTokenSql, tokenSql } from "@/lib/cards/tokens-sql";
@@ -97,7 +98,7 @@ export const dynamic = "force-dynamic";
 const { cardIdentities: ci, cardPrintings: cp } = schema;
 
 const QUERY = z.object({
-  game: z.enum(["mtg", "optcg"]).default("mtg"),
+  game: playableGameSchema.default("mtg"),
   /** When present, results carry legality exceptions for this format (P1.4). */
   format: z.string().max(40).optional(),
   sort: z.enum(["relevance", "name", "mv", "price", "pop", "best", "number"]).optional(),

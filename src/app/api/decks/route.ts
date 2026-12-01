@@ -37,6 +37,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { findFormat, GAME_ID } from "@/db/seed-data";
 import { noStoreJson, parseJsonBody } from "@/lib/api/json";
+import { playableGameSchema } from "@/lib/api/playable-game";
 import { getSessionUserId } from "@/lib/auth";
 import { clientIp } from "@/lib/decks/access";
 import { goalsSchema, normalizeGoals, type DeckGoals } from "@/lib/decks/goals";
@@ -51,7 +52,7 @@ import { enforceRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 export const dynamic = "force-dynamic";
 
 const BODY = z.object({
-  game: z.enum(["mtg", "optcg"]),
+  game: playableGameSchema,
   format: z.string().min(1).max(40),
   name: z.string().trim().min(1).max(120).optional(),
   description: z.string().max(4000).optional(),

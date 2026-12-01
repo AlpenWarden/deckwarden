@@ -20,6 +20,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { GAME_ID } from "@/db/seed-data";
+import { playableGameSchema } from "@/lib/api/playable-game";
 import { getAdapter } from "@/lib/games/registry";
 import { setFieldKey } from "@/lib/sets/lines";
 import { loadReleasedSets } from "@/lib/sets/queries";
@@ -27,7 +28,7 @@ import { loadReleasedSets } from "@/lib/sets/queries";
 export const dynamic = "force-dynamic";
 
 const QUERY = z.object({
-  game: z.enum(["mtg", "optcg"]).default("mtg"),
+  game: playableGameSchema.default("mtg"),
 });
 
 export async function GET(request: NextRequest) {

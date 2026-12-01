@@ -44,6 +44,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { getDb } from "@/db";
+import { playableGameSchema } from "@/lib/api/playable-game";
 import { clientIp } from "@/lib/decks/access";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { loadSuggestions } from "@/lib/search/suggest";
@@ -51,7 +52,7 @@ import { loadSuggestions } from "@/lib/search/suggest";
 export const dynamic = "force-dynamic";
 
 const QUERY = z.object({
-  game: z.enum(["mtg", "optcg"]).default("mtg"),
+  game: playableGameSchema.default("mtg"),
   scope: z.enum(["cards", "leaders"]).default("cards"),
   q: z.string().max(200).default(""),
 });

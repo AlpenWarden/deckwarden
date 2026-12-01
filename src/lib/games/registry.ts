@@ -13,18 +13,25 @@
  * I7) — the one guard where two components each kept a `"mtg" | "optcg"`
  * narrowing of their own. The seed row and the type stay until the owner
  * drops the game (LATER.md: the azuki row).
+ *
+ * Which games are here is said once, in playable-ids.ts: the map below must
+ * hold an adapter for every id in that tuple and for no other, or this file
+ * does not compile. The routes' `game` validator is built from the same
+ * tuple (src/lib/api/playable-game.ts), so the ids a route accepts and the
+ * ids `getAdapter` answers for cannot drift apart.
  */
 import type { GameAdapter, GameId } from "./types";
 import { mtgAdapter } from "./mtg/adapter";
 import { optcgAdapter } from "./optcg/adapter";
+import type { PlayableGameId } from "./playable-ids";
 
 const ADAPTERS = {
   mtg: mtgAdapter,
   optcg: optcgAdapter,
-} satisfies Partial<Record<GameId, GameAdapter>>;
+} satisfies Record<PlayableGameId, GameAdapter>;
 
 /** The games that have an adapter today — `GameId` minus the ones only typed and seeded. */
-export type AdapterGameId = keyof typeof ADAPTERS;
+export type AdapterGameId = PlayableGameId;
 
 export function getAdapter(gameId: GameId): GameAdapter {
   const adapter = findAdapter(gameId);

@@ -41,6 +41,7 @@ import { z } from "zod";
 
 import { findFormat, GAME_ID } from "@/db/seed-data";
 import { badRequest, noStoreJson, parseJsonBody } from "@/lib/api/json";
+import { playableGameSchema } from "@/lib/api/playable-game";
 import { clientIp } from "@/lib/decks/access";
 import { goalsSchema } from "@/lib/decks/goals";
 import { getAdapter } from "@/lib/games/registry";
@@ -52,7 +53,7 @@ export const dynamic = "force-dynamic";
 
 /** The cards PUT's limits: 500 entries, 1–99 copies; a command zone holds at most two. */
 const BODY = z.object({
-  game: z.enum(["mtg", "optcg"]),
+  game: playableGameSchema,
   format: z.string().max(40),
   leaderIds: z.array(z.uuid()).min(1).max(2),
   entries: z

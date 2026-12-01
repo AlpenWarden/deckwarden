@@ -30,6 +30,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { findFormat, GAME_ID } from "@/db/seed-data";
 import { noStoreJson, parseJsonBody } from "@/lib/api/json";
+import { playableGameSchema } from "@/lib/api/playable-game";
 import { normalizeCardName } from "@/lib/cards/normalize";
 import { classifyResolveToken, isBareIdToken } from "@/lib/cards/resolve-token";
 import { notTokenSql } from "@/lib/cards/tokens-sql";
@@ -45,7 +46,7 @@ export const dynamic = "force-dynamic";
 const { cardIdentities: ci } = schema;
 
 const BODY = z.object({
-  game: z.enum(["mtg", "optcg"]).default("mtg"),
+  game: playableGameSchema.default("mtg"),
   format: z.string().max(40).optional(),
   names: z.array(z.string().trim().min(1).max(200)).min(1).max(400),
 });
