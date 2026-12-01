@@ -64,6 +64,15 @@
  * it already joins; a response with no double-faced card is byte for byte
  * what it was.
  *
+ * A unique last key (DESIGN-ARCH finding 7): every ORDER BY ends on a key
+ * that is unique in a game, so cards that share a name hold one place. Two
+ * identical requests answer the same, and "Show more" neither repeats a card
+ * nor skips one (without it a page could cut through tied rows: a One Piece
+ * walk on the development branch showed 18 cards twice and 18 never). `best`
+ * and the id pass end on the printed card id (`external_key`) already, and a
+ * token request on the id; every other order gets `external_key` after the
+ * name, so One Piece namesakes read in card-number order.
+ *
  * Bounds and a limiter (S4, SECURITY-AUDIT-report.md M6): the translator
  * refuses a filter value past SEARCH_VALUE_MAX_CHARS or a multiselect past
  * SEARCH_MULTISELECT_MAX_VALUES — the route answers 400 with the refusals
@@ -194,6 +203,9 @@ export async function GET(request: NextRequest) {
   const orderBy = idPrefix !== null ? sql`${ci.externalKey} ASC` : ORDERS[orderKey];
   // `best` already ends on a unique key with the namesakes inside it.
   const tieBreak = tokens && orderKey !== "best" ? [...namesakes, ci.id] : [];
+  // The unique last key (docblock). A token request ends on the id above;
+  // `best` and the id pass end on the printed card id themselves.
+  const lastKey = tokens || idPrefix !== null || orderKey === "best" ? [] : [ci.externalKey];
 
   // The card's columns, in the wire's key order — shared by both branches.
   const cardFields = {
@@ -233,7 +245,7 @@ export async function GET(request: NextRequest) {
         .from(ci)
         .leftJoin(inSet, eq(inSet.cardIdentityId, ci.id))
         .where(where)
-        .orderBy(orderBy, ci.nameNorm, ...tieBreak)
+        .orderBy(orderBy, ci.nameNorm, ...tieBreak, ...lastKey)
         .limit(limit)
         .offset(offset)
     : await db
@@ -247,7 +259,7 @@ export async function GET(request: NextRequest) {
         .from(ci)
         .leftJoin(cp, and(eq(cp.cardIdentityId, ci.id), eq(cp.isDefault, true)))
         .where(where)
-        .orderBy(orderBy, ci.nameNorm, ...tieBreak)
+        .orderBy(orderBy, ci.nameNorm, ...tieBreak, ...lastKey)
         .limit(limit)
         .offset(offset);
 
