@@ -13,6 +13,13 @@
  * The slot's half (finding 2): two saves queued, and the slot says "Saved"
  * only when the second has answered; a first that fails is made good by a
  * second that carries what the first could not.
+ *
+ * The fields' half (finding 3): the save and the tab-exit copy walk one
+ * table (save-fields.ts) and deliver it their own ways. A rename and a card
+ * edit in one burst go as the list's PUT and then the meta's PATCH, each
+ * awaited; the same burst on a closing tab goes as two keepalive copies at
+ * once; and a save refused at the PATCH keeps the list it had acknowledged,
+ * so the retry sends the PATCH alone.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -503,5 +510,66 @@ describe("DeckEditor — the save slot and two queued saves (the reviewed plan's
     await settle(1500);
     expect(count(PUT)).toBe(1);
     expect(count(PATCH)).toBe(2);
+  });
+});
+
+describe("DeckEditor — one table of saved fields, two deliveries (the reviewed plan's finding 3)", () => {
+  /** A rename and a second Sol Ring, both inside one debounce window. */
+  async function renamedAndEdited() {
+    stubViewport(1440);
+    const view = render(<DeckEditor deckId="deck-1" />);
+    await act(async () => {});
+    await act(async () => {});
+    fireEvent.change(screen.getByRole("textbox", { name: "Deck name" }), {
+      target: { value: "Renamed" },
+    });
+    fireEvent.click(
+      within(section("Deck list")).getByRole("button", { name: "One more Sol Ring" }),
+    );
+    expect(saveStatus()).toBe("dirty");
+    return view;
+  }
+  const keepaliveCopies = () =>
+    fetchMock.mock.calls
+      .filter(([, init]) => (init as RequestInit | undefined)?.keepalive === true)
+      .map(([url, init]) => `${(init as RequestInit).method} ${String(url)}`);
+
+  it("the save sends the list's PUT, then the meta's PATCH: each answer awaited, in the table's order", async () => {
+    const put = deferred<Answer>();
+    putAnswers = [put.promise];
+    await renamedAndEdited();
+    await settle(1000);
+    // The list is out and unanswered: the PATCH waits its turn.
+    expect(traffic().filter((t) => t === PUT || t === PATCH)).toEqual([PUT]);
+    await act(async () => {
+      put.resolve(answer(200));
+    });
+    await settle();
+    expect(traffic().filter((t) => t === PUT || t === PATCH)).toEqual([PUT, PATCH]);
+    expect(keepaliveCopies()).toEqual([]);
+    expect(saveStatus()).toBe("saved");
+  });
+
+  it("a closing tab sends the same two fields as keepalive copies, at once, and the debounce has nothing left", async () => {
+    // Neither copy is answered yet: a closing tab waits for nothing.
+    putAnswers = [new Promise<Answer>(() => {})];
+    patchAnswers = [new Promise<Answer>(() => {})];
+    await renamedAndEdited();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(keepaliveCopies()).toEqual([PUT, PATCH]);
+    expect(lastPut()[sol.id]).toBe(2);
+  });
+
+  it("a save refused at the PATCH keeps the list the server acknowledged: the retry sends the PATCH alone", async () => {
+    patchAnswers = [answer(500)];
+    await renamedAndEdited();
+    await settle(1000);
+    expect(traffic().filter((t) => t === PUT || t === PATCH)).toEqual([PUT, PATCH]);
+    expect(saveStatus()).toBe("error");
+
+    fireEvent.click(within(section("Deck toolbar")).getByRole("button", { name: "Retry" }));
+    await settle();
+    expect(traffic().filter((t) => t === PUT || t === PATCH)).toEqual([PUT, PATCH, PATCH]);
+    expect(saveStatus()).toBe("saved");
   });
 });

@@ -263,7 +263,6 @@ import {
   setTags,
   swapCard,
   toEditorCard,
-  toSavePayload,
   zoneQty,
   type CardWire,
   type EditorCard,
@@ -280,13 +279,7 @@ import {
   withTotal,
   type DeckGoals,
 } from "@/lib/decks/goals";
-import {
-  baselineDate,
-  baselineOf,
-  baselinePatchBody,
-  listComplete,
-  type DeckBaseline,
-} from "@/lib/decks/first-list";
+import { baselineDate, baselineOf, listComplete, type DeckBaseline } from "@/lib/decks/first-list";
 import { FIRST_LIST_COPY } from "@/lib/decks/first-list-copy";
 import { beyondPrecon, preconChanges, type PreconChanges } from "@/lib/decks/precon-changes";
 import {
@@ -296,11 +289,21 @@ import {
   preconCards,
   type DeckPrecon,
 } from "@/lib/decks/precon-owned";
-import { hiddenTokensPatchBody, normalizeHiddenTokens } from "@/lib/decks/token-fill";
+import { normalizeHiddenTokens } from "@/lib/decks/token-fill";
 import type { LogResult } from "@/lib/journal/games";
 import type { ImportOutcome } from "@/lib/decks/import";
 import { clearPickIntent, pickIntentFor, writePickIntent } from "@/lib/decks/leader-pick-intent";
 import { hasLeader, snapshotBody } from "@/lib/decks/panel-view";
+import {
+  cardsSaveBody,
+  EMPTY_SAVE_SOURCE,
+  metaPatchBody,
+  nothingToSay,
+  SAVE_FIELDS,
+  savedBodies,
+  type SavedBodies,
+  type SaveSource,
+} from "@/lib/decks/save-fields";
 import { MAYBE_COPY } from "@/lib/decks/maybe-copy";
 import { isPlayableZone, maybeZoneOf, playableEntries, tokenZoneOf } from "@/lib/decks/playable";
 import { addMorePhrase, deckProgress } from "@/lib/decks/progress";
@@ -440,20 +443,8 @@ function writeHeaders(deckId: string): Record<string, string> {
   return { "Content-Type": "application/json", ...(token ? { [DECK_TOKEN_HEADER]: token } : {}) };
 }
 
-/**
- * One PATCH body for every autosaved meta field (name + P2.7's details).
- * Deterministic serialization doubles as the dirty check; an empty name is
- * omitted (the route requires min 1 — the old name simply stands), empty
- * description/notes save as null.
- */
-function metaPatchBody(meta: { name: string; description: string; notes: string }): string {
-  const name = meta.name.trim();
-  return JSON.stringify({
-    ...(name ? { name } : {}),
-    description: meta.description.trim() ? meta.description : null,
-    notes: meta.notes.trim() ? meta.notes : null,
-  });
-}
+/** What a fresh server deck would save: a draft's baselines before any edit. */
+const FRESH_SAVED: SavedBodies = savedBodies(EMPTY_SAVE_SOURCE);
 
 export function DeckEditor({
   deckId: initialDeckId,
@@ -658,18 +649,22 @@ export function DeckEditor({
   const baselineWaitsRef = useRef(false);
   // FIRST-LIST: the format the save's stamp counts a full list by (the draft's now, a loaded deck's at hydrate).
   const formatRef = useRef<FormatDef | null>(load.state === "ready" ? load.format : null);
-  const lastSavedRef = useRef({
-    cards: JSON.stringify({ cards: toSavePayload([]) }),
-    meta: metaPatchBody({ name: "", description: "", notes: "" }),
-    // Y4b: goals' own baseline — their own PATCH, never the meta one's.
-    goals: goalsPatchBody(null),
-    // TOKEN-FILL: the hidden tokens' own baseline, the same way.
-    hidden: hiddenTokensPatchBody(null),
-    // PRECON-OWNED: the precon answer's own baseline, the same way.
-    precon: ownsPreconPatchBody(null),
-    // FIRST-LIST: the changes' baseline list, the same way.
-    baseline: baselinePatchBody(null),
-  });
+  // What the server last acknowledged, one body per saved field (the table
+  // in save-fields.ts: the list, the meta, and a PATCH body of its own for
+  // the goals, the hidden tokens, the precon answer and the baseline).
+  const lastSavedRef = useRef<SavedBodies>({ ...FRESH_SAVED });
+  // The working deck as the save reads it: the refs, at the moment of the call.
+  const saveSource = useCallback(
+    (): SaveSource => ({
+      entries: entriesRef.current,
+      meta: metaRef.current,
+      goals: goalsRef.current,
+      hiddenTokens: hiddenRef.current,
+      precon: preconRef.current,
+      baseline: baselineRef.current,
+    }),
+    [],
+  );
 
   // The live deck id: the prop for existing decks, set by ensureDeck once a
   // draft's first save creates the row. A ref because save/keepalive closures
@@ -763,15 +758,10 @@ export function DeckEditor({
    * commander removed, a typed name erased.
    */
   const isBlankDraft = useCallback(
-    () =>
-      deckIdRef.current === null &&
-      JSON.stringify({ cards: toSavePayload(entriesRef.current) }) === lastSavedRef.current.cards &&
-      metaPatchBody(metaRef.current) === lastSavedRef.current.meta &&
-      // Y4b: a target or an answer is something to say (D5) — the draft mints.
-      goalsPatchBody(goalsRef.current) === lastSavedRef.current.goals &&
-      // PRECON-OWNED: so is "Do you own this precon?"'s answer.
-      ownsPreconPatchBody(preconRef.current?.owns ?? null) === lastSavedRef.current.precon,
-    [],
+    // The fields that mint a row (save-fields.ts): the list, the meta, a
+    // target or an answer (Y4b, D5) and the precon's answer (PRECON-OWNED).
+    () => deckIdRef.current === null && nothingToSay(saveSource(), lastSavedRef.current),
+    [saveSource],
   );
 
   const save = useCallback(async () => {
@@ -808,78 +798,29 @@ export function DeckEditor({
       baselineRef.current = stamped;
       setBaseline(stamped);
     }
+    // Every saved field in the table's order (save-fields.ts): the list
+    // first, then the deck row's settings, each a body of its own, so the
+    // goals' PATCH leaves updated_at and the deck's place in every "recent"
+    // order alone (Y4b). A field goes when its body differs from the one the
+    // server last acknowledged, and is acknowledged on its own answer: a
+    // save refused half-way leaves the rest for the retry. The body is read
+    // when its turn comes, so a name typed during the list's PUT rides this
+    // save's PATCH. A draft's goals and precon answer rode its create
+    // (ensureDeck moved those baselines).
     const headers = writeHeaders(deckId);
-    const cardsBody = JSON.stringify({ cards: toSavePayload(entriesRef.current) });
-    if (cardsBody !== lastSavedRef.current.cards) {
-      const res = await fetch(`/api/decks/${deckId}/cards`, {
-        method: "PUT",
-        headers,
-        body: cardsBody,
-      });
-      if (!res.ok) throw new Error(`Card save failed (${res.status})`);
-      lastSavedRef.current.cards = cardsBody;
-      baselineWaitsRef.current = false;
+    for (const field of SAVE_FIELDS) {
+      // FIRST-LIST, the owner's call 4: the baseline a full deck loaded with
+      // waits for the list's own write (a target or a rename alone is no
+      // change to the deck); the list is first, so it follows in this save.
+      if (field.key === "baseline" && baselineWaitsRef.current) continue;
+      const body = field.body(saveSource());
+      if (body === lastSavedRef.current[field.key]) continue;
+      const res = await fetch(field.url(deckId), { method: field.method, headers, body });
+      if (!res.ok) throw new Error(field.refused(res.status));
+      lastSavedRef.current[field.key] = body;
+      if (field.key === "cards") baselineWaitsRef.current = false;
     }
-    const metaBody = metaPatchBody(metaRef.current);
-    if (metaBody !== lastSavedRef.current.meta) {
-      const res = await fetch(`/api/decks/${deckId}`, {
-        method: "PATCH",
-        headers,
-        body: metaBody,
-      });
-      if (!res.ok) throw new Error(`Save failed (${res.status})`);
-      lastSavedRef.current.meta = metaBody;
-    }
-    // Goals (Y4b): their own PATCH body, so the route leaves updated_at —
-    // and the deck's place in every "recent" order — alone.
-    const goalsBody = goalsPatchBody(goalsRef.current);
-    if (goalsBody !== lastSavedRef.current.goals) {
-      const res = await fetch(`/api/decks/${deckId}`, {
-        method: "PATCH",
-        headers,
-        body: goalsBody,
-      });
-      if (!res.ok) throw new Error(`Save failed (${res.status})`);
-      lastSavedRef.current.goals = goalsBody;
-    }
-    // Hidden tokens (TOKEN-FILL): the same kind of body, the same rule. A
-    // dismiss needs a derived token, which needs cards, so the row exists
-    // (or ensureDeck just minted it) by the time this runs — no create change.
-    const hiddenBody = hiddenTokensPatchBody(hiddenRef.current);
-    if (hiddenBody !== lastSavedRef.current.hidden) {
-      const res = await fetch(`/api/decks/${deckId}`, {
-        method: "PATCH",
-        headers,
-        body: hiddenBody,
-      });
-      if (!res.ok) throw new Error(`Save failed (${res.status})`);
-      lastSavedRef.current.hidden = hiddenBody;
-    }
-    // The precon's answer (PRECON-OWNED): the same kind of body, the same
-    // rule. A draft's rides its create (ensureDeck moved the baseline).
-    const preconBody = ownsPreconPatchBody(preconRef.current?.owns ?? null);
-    if (preconBody !== lastSavedRef.current.precon) {
-      const res = await fetch(`/api/decks/${deckId}`, {
-        method: "PATCH",
-        headers,
-        body: preconBody,
-      });
-      if (!res.ok) throw new Error(`Save failed (${res.status})`);
-      lastSavedRef.current.precon = preconBody;
-    }
-    // The baseline (FIRST-LIST): the same kind of body, the same rule. It
-    // needs a full list, which mints the row, so a draft needs no create change.
-    const baselineBody = baselinePatchBody(baselineRef.current);
-    if (baselineBody !== lastSavedRef.current.baseline && !baselineWaitsRef.current) {
-      const res = await fetch(`/api/decks/${deckId}`, {
-        method: "PATCH",
-        headers,
-        body: baselineBody,
-      });
-      if (!res.ok) throw new Error(`Save failed (${res.status})`);
-      lastSavedRef.current.baseline = baselineBody;
-    }
-  }, [isBlankDraft, ensureDeck]);
+  }, [isBlankDraft, ensureDeck, saveSource]);
 
   const autosave = useAutosave(save);
   const { markDirty, isDirty, flush } = autosave;
@@ -889,96 +830,93 @@ export function DeckEditor({
   // list server-side — the refs and the last-saved baselines are reset too,
   // so the next autosave can't push the pre-restore list back. Draft mode
   // has no server row yet — its ready state and baselines were set at init.
-  const hydrate = useCallback(async (deckId: string, signal?: AbortSignal) => {
-    const token = getDeckToken(deckId);
-    const res = await fetch(`/api/decks/${deckId}`, {
-      headers: token ? { [DECK_TOKEN_HEADER]: token } : {},
-      signal,
-      cache: "no-store",
-    });
-    // A private deck this browser holds no key for answers the unknown id's 404
-    // (route-helpers.ts), so the one message covers both.
-    if (res.status === 404) {
-      throw new Error("Deck not found. If it's private, this browser doesn't have its key.");
-    }
-    if (!res.ok) throw new Error(`Failed to load deck (${res.status}).`);
-    const json: DeckResponse = await res.json();
-    if (!json.deck.isOwner) {
-      throw new Error(
-        "You don't have edit access to this deck on this browser. " +
-          "The edit key lives where the deck was created, and if you've " +
-          "claimed it into an account, sign in from the Account page first.",
-      );
-    }
-    const adapter = json.deck.game ? getAdapter(json.deck.game) : null;
-    const format = adapter?.formats.find((f) => f.code === json.deck.format);
-    if (!adapter || !format) throw new Error("This deck has an unknown game or format.");
+  const hydrate = useCallback(
+    async (deckId: string, signal?: AbortSignal) => {
+      const token = getDeckToken(deckId);
+      const res = await fetch(`/api/decks/${deckId}`, {
+        headers: token ? { [DECK_TOKEN_HEADER]: token } : {},
+        signal,
+        cache: "no-store",
+      });
+      // A private deck this browser holds no key for answers the unknown id's 404
+      // (route-helpers.ts), so the one message covers both.
+      if (res.status === 404) {
+        throw new Error("Deck not found. If it's private, this browser doesn't have its key.");
+      }
+      if (!res.ok) throw new Error(`Failed to load deck (${res.status}).`);
+      const json: DeckResponse = await res.json();
+      if (!json.deck.isOwner) {
+        throw new Error(
+          "You don't have edit access to this deck on this browser. " +
+            "The edit key lives where the deck was created, and if you've " +
+            "claimed it into an account, sign in from the Account page first.",
+        );
+      }
+      const adapter = json.deck.game ? getAdapter(json.deck.game) : null;
+      const format = adapter?.formats.find((f) => f.code === json.deck.format);
+      if (!adapter || !format) throw new Error("This deck has an unknown game or format.");
 
-    // The wire sorts by name within a zone; leaders take the decks-row
-    // order instead (R2) so the art leader of a partner deck is the same
-    // one before and after a reload, and the next save writes it back.
-    const loadedEntries: EditorEntry[] = orderLeadersBy(
-      json.cards.map((c) => ({
-        cardId: c.cardId,
-        zone: c.zone,
-        qty: c.qty,
-        tags: c.tags,
-        ...(c.printingId ? { printingId: c.printingId } : {}),
-      })),
-      format,
-      json.deck.leaderIds ?? [],
-    );
-    entriesRef.current = loadedEntries;
-    metaRef.current = {
-      name: json.deck.name,
-      description: json.deck.description ?? "",
-      notes: json.deck.notes ?? "",
-    };
-    goalsRef.current = readGoals(json.deck.goals);
-    hiddenRef.current = normalizeHiddenTokens(json.deck.hiddenTokens);
-    preconRef.current = json.deck.precon ?? null;
-    formatRef.current = format;
-    baselineRef.current = json.deck.baseline ?? null;
-    lastSavedRef.current = {
-      cards: JSON.stringify({ cards: toSavePayload(loadedEntries) }),
-      meta: metaPatchBody(metaRef.current),
-      goals: goalsPatchBody(goalsRef.current),
-      hidden: hiddenTokensPatchBody(hiddenRef.current),
-      precon: ownsPreconPatchBody(preconRef.current?.owns ?? null),
-      baseline: baselinePatchBody(baselineRef.current),
-    };
-    // FIRST-LIST, the owner's call 4: a list already full with no baseline
-    // keeps itself as it loaded. Not saved here (a load writes nothing): it
-    // differs from the saved body, so the next edit's save sends it.
-    if (!baselineRef.current) {
-      baselineRef.current = firstListStamp(null, preconRef.current, format, loadedEntries);
-    }
-    baselineWaitsRef.current = baselineRef.current !== null && !json.deck.baseline;
-    setEntries(loadedEntries);
-    setGoals(goalsRef.current);
-    setHiddenTokens(hiddenRef.current);
-    setPrecon(preconRef.current);
-    setBaseline(baselineRef.current);
-    // FIRST-LIST: the baseline's cut cards join the map, so "Take out" names them.
-    setCards(
-      new Map([
-        ...(json.baselineCards ?? []).map((c) => [c.id, toEditorCard(c)] as const),
-        ...json.cards.map((c) => [c.cardId, toEditorCard(c.card)] as const),
-      ]),
-    );
-    setDeckName(json.deck.name);
-    setDetails({ description: json.deck.description ?? "", notes: json.deck.notes ?? "" });
-    setShare({
-      publicId: json.deck.publicId,
-      visibility: json.deck.visibility,
-      accountDeck: token === null,
-    });
-    setForkedFrom(json.deck.forkedFrom ?? null);
-    setOwned(new Set(json.owned ?? []));
-    setHasCollection(json.hasCollection ?? false);
-    ownedCheckedRef.current = new Set(json.cards.map((c) => c.cardId));
-    setLoad({ state: "ready", adapter, format });
-  }, []);
+      // The wire sorts by name within a zone; leaders take the decks-row
+      // order instead (R2) so the art leader of a partner deck is the same
+      // one before and after a reload, and the next save writes it back.
+      const loadedEntries: EditorEntry[] = orderLeadersBy(
+        json.cards.map((c) => ({
+          cardId: c.cardId,
+          zone: c.zone,
+          qty: c.qty,
+          tags: c.tags,
+          ...(c.printingId ? { printingId: c.printingId } : {}),
+        })),
+        format,
+        json.deck.leaderIds ?? [],
+      );
+      entriesRef.current = loadedEntries;
+      metaRef.current = {
+        name: json.deck.name,
+        description: json.deck.description ?? "",
+        notes: json.deck.notes ?? "",
+      };
+      goalsRef.current = readGoals(json.deck.goals);
+      hiddenRef.current = normalizeHiddenTokens(json.deck.hiddenTokens);
+      preconRef.current = json.deck.precon ?? null;
+      formatRef.current = format;
+      baselineRef.current = json.deck.baseline ?? null;
+      // Every field as the server holds it now (the refs above are the loaded deck).
+      lastSavedRef.current = savedBodies(saveSource());
+      // FIRST-LIST, the owner's call 4: a list already full with no baseline
+      // keeps itself as it loaded. Not saved here (a load writes nothing): it
+      // differs from the saved body, so the next edit's save sends it.
+      if (!baselineRef.current) {
+        baselineRef.current = firstListStamp(null, preconRef.current, format, loadedEntries);
+      }
+      baselineWaitsRef.current = baselineRef.current !== null && !json.deck.baseline;
+      setEntries(loadedEntries);
+      setGoals(goalsRef.current);
+      setHiddenTokens(hiddenRef.current);
+      setPrecon(preconRef.current);
+      setBaseline(baselineRef.current);
+      // FIRST-LIST: the baseline's cut cards join the map, so "Take out" names them.
+      setCards(
+        new Map([
+          ...(json.baselineCards ?? []).map((c) => [c.id, toEditorCard(c)] as const),
+          ...json.cards.map((c) => [c.cardId, toEditorCard(c.card)] as const),
+        ]),
+      );
+      setDeckName(json.deck.name);
+      setDetails({ description: json.deck.description ?? "", notes: json.deck.notes ?? "" });
+      setShare({
+        publicId: json.deck.publicId,
+        visibility: json.deck.visibility,
+        accountDeck: token === null,
+      });
+      setForkedFrom(json.deck.forkedFrom ?? null);
+      setOwned(new Set(json.owned ?? []));
+      setHasCollection(json.hasCollection ?? false);
+      ownedCheckedRef.current = new Set(json.cards.map((c) => c.cardId));
+      setLoad({ state: "ready", adapter, format });
+    },
+    [saveSource],
+  );
 
   // ONE seeder per draft (X3): a precon list beats a random roll beats a
   // combo beats a plain leader — the first kind present runs, alone, and
@@ -1384,8 +1322,7 @@ export function DeckEditor({
       // FIRST-LIST: a list going out full for the first time sets the
       // baseline here too (save()'s rule), so a tab closed on its 100th card
       // keeps it. Only with that list: a hidden tab with nothing to send writes nothing.
-      const cardsBody = JSON.stringify({ cards: toSavePayload(entriesRef.current) });
-      if (cardsBody !== lastSavedRef.current.cards) {
+      if (cardsSaveBody(entriesRef.current) !== lastSavedRef.current.cards) {
         // The list goes: a baseline a full deck loaded with goes with it (call 4).
         baselineWaitsRef.current = false;
         const stamped = firstListStamp(
@@ -1399,38 +1336,32 @@ export function DeckEditor({
           setBaseline(stamped);
         }
       }
-      const send = (
-        field: "cards" | "meta" | "goals" | "hidden" | "precon" | "baseline",
-        url: string,
-        method: "PUT" | "PATCH",
-        body: string,
-      ) => {
-        if (body === lastSavedRef.current[field]) return;
+      // The same table the save walks (save-fields.ts), so a field can't be
+      // saved while editing and forgotten here. The delivery is this path's
+      // own: every differing field at once, keepalive, nothing awaited, a
+      // baseline moved only on an OK answer.
+      const source = saveSource();
+      for (const field of SAVE_FIELDS) {
+        // A deck loaded full holds its baseline unsaved until the list's own
+        // copy goes (the owner's call 4); any other baseline goes as it is.
+        if (field.key === "baseline" && baselineWaitsRef.current) continue;
+        const body = field.body(source);
+        if (body === lastSavedRef.current[field.key]) continue;
         copies.push(
           (async () => {
             try {
-              const res = await fetch(url, { method, headers, body, keepalive: true });
-              if (res.ok) lastSavedRef.current[field] = body;
+              const res = await fetch(field.url(deckId), {
+                method: field.method,
+                headers,
+                body,
+                keepalive: true,
+              });
+              if (res.ok) lastSavedRef.current[field.key] = body;
             } catch {
               // Lost to the network: the diff stays for the next save.
             }
           })(),
         );
-      };
-      send("cards", `/api/decks/${deckId}/cards`, "PUT", cardsBody);
-      send("meta", `/api/decks/${deckId}`, "PATCH", metaPatchBody(metaRef.current));
-      send("goals", `/api/decks/${deckId}`, "PATCH", goalsPatchBody(goalsRef.current));
-      send("hidden", `/api/decks/${deckId}`, "PATCH", hiddenTokensPatchBody(hiddenRef.current));
-      send(
-        "precon",
-        `/api/decks/${deckId}`,
-        "PATCH",
-        ownsPreconPatchBody(preconRef.current?.owns ?? null),
-      );
-      // A deck loaded full holds its baseline unsaved until the list's own
-      // copy goes (the owner's call 4); any other baseline goes as it is.
-      if (!baselineWaitsRef.current) {
-        send("baseline", `/api/decks/${deckId}`, "PATCH", baselinePatchBody(baselineRef.current));
       }
       if (copies.length === 0) return;
       const settled: Promise<void> = Promise.all([keepaliveRef.current, ...copies]).then(() => {
@@ -1448,7 +1379,8 @@ export function DeckEditor({
       window.removeEventListener("pagehide", flushKeepalive);
       flushKeepalive();
     };
-  }, []);
+    // saveSource never changes (it reads refs), so this is still mount and unmount only.
+  }, [saveSource]);
 
   /** Apply a pure edit result; returns the error (if any) for pane-local display. */
   const applyEdit = useCallback(
