@@ -434,6 +434,111 @@ describe("DeckEditor — History waits for the save (the reviewed plan's finding
     expect(lastPut()).toEqual({ [sol.id]: 2, [signet.id]: 2 });
     expect(saveStatus()).toBe("saved");
   });
+
+  // The independent review of the branch (2026-11-30): the wait was "flush,
+  // then read the dirty flag", and a save QUEUED while it waited cleared the
+  // flag. The dialog is modal, so the edit behind it takes one Escape: the
+  // action a player confirmed keeps waiting after the dialog closes.
+  describe("a newer save queued while the action waits", () => {
+    /** Restore confirmed over a slow save, the dialog closed, another edit made, its debounce run out. */
+    async function restoreThenEditBehindIt() {
+      const first = deferred<Answer>();
+      const second = deferred<Answer>();
+      putAnswers = [first.promise, second.promise];
+      await editedDeck();
+      const dialog = await openHistory();
+      pressRestore(dialog);
+      await settle();
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+      expect(count(PUT)).toBe(1);
+      expect(count(RESTORE)).toBe(0);
+
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      await pollFor(() => (history() === null ? true : null));
+      fireEvent.click(
+        within(section("Deck list")).getByRole("button", { name: "One more Arcane Signet" }),
+      );
+      await settle(1000);
+      // The second save is queued behind the first, which is still out.
+      expect(count(PUT)).toBe(1);
+      expect(saveStatus()).toBe("saving");
+      return { first, second };
+    }
+    const sent = () => traffic().filter((t) => t === PUT || t === RESTORE || t === LOAD);
+
+    it.each([
+      { firstSave: 200, label: "answers" },
+      { firstSave: 500, label: "fails" },
+    ])(
+      "Restore: when the first save $label, nothing is restored until the newer save has answered too",
+      async ({ firstSave }) => {
+        const { first, second } = await restoreThenEditBehindIt();
+        await act(async () => {
+          first.resolve(answer(firstSave));
+        });
+        await settle();
+        // The newer save is out with everything on screen; the restore has not gone over it.
+        expect(count(PUT)).toBe(2);
+        expect(lastPut()).toEqual({ [sol.id]: 2, [signet.id]: 2 });
+        expect(count(RESTORE)).toBe(0);
+
+        await act(async () => {
+          second.resolve(answer(200));
+        });
+        await pollFor(() => (count(RESTORE) === 1 ? true : null));
+        await pollFor(() => (deckSize().includes("1 / 100") ? true : null));
+        // Saved whole, then the restore, then the editor's re-hydrate: the safety version holds both edits.
+        expect(sent()).toEqual([LOAD, PUT, PUT, RESTORE, LOAD]);
+        expect(saveStatus()).toBe("saved");
+      },
+    );
+
+    it("Restore: when the newer save fails as well, nothing is restored and the slot says Save failed", async () => {
+      const { first, second } = await restoreThenEditBehindIt();
+      await act(async () => {
+        first.resolve(answer(500));
+      });
+      await settle();
+      expect(count(RESTORE)).toBe(0);
+      await act(async () => {
+        second.resolve(answer(500));
+      });
+      await settle(500);
+      expect(count(RESTORE)).toBe(0);
+      expect(sent()).toEqual([LOAD, PUT, PUT]);
+      expect(saveStatus()).toBe("error");
+      // The list on screen is the player's, both edits in it.
+      expect(deckSize()).toContain("4 / 100");
+    });
+
+    it("Save version: a first save that fails with a newer one queued cuts nothing until the newer one answers", async () => {
+      const first = deferred<Answer>();
+      const second = deferred<Answer>();
+      putAnswers = [first.promise, second.promise];
+      await editedDeck();
+      const dialog = await openHistory();
+      pressSaveVersion(dialog);
+      await settle();
+      expect(count(PUT)).toBe(1);
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      await pollFor(() => (history() === null ? true : null));
+      fireEvent.click(
+        within(section("Deck list")).getByRole("button", { name: "One more Arcane Signet" }),
+      );
+      await settle(1000);
+      await act(async () => {
+        first.resolve(answer(500));
+      });
+      await settle();
+      expect(count(PUT)).toBe(2);
+      expect(count(CUT)).toBe(0);
+      await act(async () => {
+        second.resolve(answer(200));
+      });
+      await pollFor(() => (count(CUT) === 1 ? true : null));
+      expect(traffic().filter((t) => t === PUT || t === CUT)).toEqual([PUT, PUT, CUT]);
+    });
+  });
 });
 
 describe("DeckEditor — the save slot and two queued saves (the reviewed plan's finding 2)", () => {

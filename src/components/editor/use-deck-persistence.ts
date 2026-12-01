@@ -11,15 +11,16 @@
  *     and never by opening /decks/new (ensureDeck, single-flight);
  *   - the debounced save (useAutosave over `save`), one field after another;
  *   - the keepalive copy a hidden tab, a closing tab or an unmount sends;
- *   - `saveScreenFirst`, what a version, a restore and a game log ask for
- *     before they read the saved list.
+ *   - `saveScreenFirst`, what a version and a restore ask for before they
+ *     read the saved list, and `flushFirst`, the game journal's older check.
  *
  * The editor stays the ONE owner of the working deck. It hands this hook
  * the refs that mirror its state (`working`) and the hook reads them at the
  * moment of each request, so a save always sends the latest edits. The hook
- * writes to them in one place only: FIRST-LIST's stamp, when a full list
- * first goes out (the baseline ref, and `onBaseline` for the state), and the
- * flag that holds a loaded deck's baseline until its list is written.
+ * writes two of them, each from the save and from the keepalive copy:
+ * FIRST-LIST's stamp, when a full list first goes out (the baseline ref,
+ * and `onBaseline` for the state), and the flag that holds a loaded deck's
+ * baseline until its list is written.
  *
  * Every callback here keeps its identity across renders (the refs, the
  * state setters and the two callbacks the editor passes are all stable), so
@@ -103,8 +104,14 @@ export interface DeckPersistence {
    * draft's name, which rides its create.
    */
   acknowledge: (keys?: readonly SaveFieldKey[]) => void;
-  /** Save what is on screen and say whether nothing unsaved is left (false: the save failed). */
+  /**
+   * Save what is on screen, wait out every save queued meanwhile, and say
+   * whether nothing unsaved is left (false: the newest save failed, or an
+   * edit landed while this waited). History's check.
+   */
   saveScreenFirst: () => Promise<boolean>;
+  /** The game journal's check since Y9a, as it was: one flush, then the dirty flag. */
+  flushFirst: () => Promise<boolean>;
 }
 
 export function useDeckPersistence({
@@ -320,7 +327,7 @@ export function useDeckPersistence({
   ]);
 
   const autosave = useAutosave(save);
-  const { flush, isDirty } = autosave;
+  const { flush, isDirty, whenSettled } = autosave;
 
   // Flush pending edits when the tab goes hidden or closes (pagehide), or
   // the component unmounts on client-side navigation. keepalive lets the
@@ -412,15 +419,20 @@ export function useDeckPersistence({
     // still mount and unmount only.
   }, [saveSource, onBaseline, baselineRef, baselineWaitsRef, entriesRef, formatRef, preconRef]);
 
-  // What everything cut from the SAVED list needs first: the screen saved.
-  // The game journal has asked this way since Y9a (the list a game keeps is
-  // the list on screen); a version and a restore ask the same since
-  // 2026-11-30 (the reviewed plan's finding 1): Save version freezes the
-  // saved list, and Restore keeps it as the safety version. flush() covers
-  // the debounce window and waits for every save already queued, but it
-  // swallows a failure, so the answer is the dirty flag: a save that failed
-  // leaves it set, and the dialog sends nothing and says so.
-  const saveScreenFirst = useCallback(async () => {
+  // What a version and a restore need first (2026-11-30, the reviewed plan's
+  // finding 1): the screen saved. Save version freezes the saved list, and
+  // Restore keeps it as the safety version. The engine's whenSettled() saves
+  // inside the debounce window, waits for every save queued before AND while
+  // it waits, and answers false when the newest one failed: the dialog then
+  // sends nothing and says so. An edit that lands while it waits also reads
+  // as false; the next press goes through.
+  const saveScreenFirst = whenSettled;
+
+  // The game journal's own check since Y9a, as it was at `5af814c`: one
+  // flush, then the dirty flag. It does not wait for a save queued while it
+  // waits, the hole whenSettled() closes for History; pointing the journal
+  // at saveScreenFirst is one line and the owner's call (LATER.md).
+  const flushFirst = useCallback(async () => {
     await flush();
     return !isDirty();
   }, [flush, isDirty]);
@@ -434,5 +446,5 @@ export function useDeckPersistence({
     [saveSource],
   );
 
-  return { deckIdRef, autosave, isBlankDraft, acknowledge, saveScreenFirst };
+  return { deckIdRef, autosave, isBlankDraft, acknowledge, saveScreenFirst, flushFirst };
 }

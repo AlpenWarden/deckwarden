@@ -589,8 +589,10 @@ export function DeckEditor({
   // acknowledged, the draft's lazily created row, the debounced save and the
   // tab-exit keepalive copy, all over the working deck's refs above. This
   // component stays the one owner of the working deck: the hook reads the
-  // refs when a request fires, and writes one of them in one case
-  // (FIRST-LIST's stamp when a full list first goes out; the state follows).
+  // refs when a request fires, and writes two of them, each from the save
+  // and from the keepalive copy: FIRST-LIST's stamp when a full list first
+  // goes out (the state follows through onBaseline), and the flag that holds
+  // a loaded deck's baseline until its list is written.
   const handleMinted = useCallback((deck: MintedDeck) => {
     setLiveDeckId(deck.id);
     setShare({
@@ -599,23 +601,24 @@ export function DeckEditor({
       accountDeck: deck.accountDeck,
     });
   }, []);
-  const { deckIdRef, autosave, isBlankDraft, acknowledge, saveScreenFirst } = useDeckPersistence({
-    initialDeckId,
-    draftGame,
-    draftFormat,
-    working: {
-      entriesRef,
-      metaRef,
-      goalsRef,
-      hiddenRef,
-      preconRef,
-      baselineRef,
-      baselineWaitsRef,
-      formatRef,
-    },
-    onMinted: handleMinted,
-    onBaseline: setBaseline,
-  });
+  const { deckIdRef, autosave, isBlankDraft, acknowledge, saveScreenFirst, flushFirst } =
+    useDeckPersistence({
+      initialDeckId,
+      draftGame,
+      draftFormat,
+      working: {
+        entriesRef,
+        metaRef,
+        goalsRef,
+        hiddenRef,
+        preconRef,
+        baselineRef,
+        baselineWaitsRef,
+        formatRef,
+      },
+      onMinted: handleMinted,
+      onBaseline: setBaseline,
+    });
   const { markDirty, flush } = autosave;
 
   // Hydrate from the server (GET joins card data — no N+1): once on mount for
@@ -2781,7 +2784,7 @@ export function DeckEditor({
               accountDeck={share.accountDeck}
               phone={tier === "phone"}
               finalFocus={moreRef}
-              onBeforeLog={saveScreenFirst}
+              onBeforeLog={flushFirst}
               onLogged={handleLogged}
               onClose={() => setDialog(null)}
             />

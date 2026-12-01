@@ -248,3 +248,140 @@ describe("useAutosave — the newest queued save alone says how it ended", () =>
     expect(result.current.status).toBe("error");
   });
 });
+
+/**
+ * whenSettled (2026-11-30, the independent review of the branch): what a
+ * version and a restore ask before they read the saved list. "await flush(),
+ * then read isDirty()" was not enough: flush() clears the flag when it QUEUES
+ * a save, so a save queued while the caller waited (a later edit's debounce
+ * running out) left the flag clear with that save unanswered, and a first
+ * save that failed said nothing, by design. The caller went ahead over a list
+ * the server did not hold.
+ */
+describe("useAutosave — whenSettled: the screen saved, with nothing still queued", () => {
+  /** Ask, and keep the answer as it comes. */
+  async function ask(result: { current: ReturnType<typeof useAutosave> }) {
+    const asked: { answer: boolean | "pending"; done: Promise<void> } = {
+      answer: "pending",
+      done: Promise.resolve(),
+    };
+    await act(async () => {
+      asked.done = result.current.whenSettled().then((ok) => {
+        asked.answer = ok;
+      });
+    });
+    return asked;
+  }
+
+  it("keeps its identity across renders", () => {
+    const { result, rerender } = renderHook(() => useAutosave(async () => {}));
+    const first = result.current.whenSettled;
+    act(() => result.current.markDirty());
+    rerender();
+    expect(result.current.whenSettled).toBe(first);
+  });
+
+  it("with nothing unsaved and nothing in flight it says true, and starts no save", async () => {
+    const save = vi.fn(async () => {});
+    const { result } = renderHook(() => useAutosave(save));
+    const asked = await ask(result);
+    await act(async () => {
+      await asked.done;
+    });
+    expect(asked.answer).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { how: "ok", expected: true },
+    { how: "fail", expected: false },
+  ] as const)(
+    "one unsaved edit: it saves at once, and says $expected when that save ends $how",
+    async ({ how, expected }) => {
+      const { save, gates } = gatedSaves();
+      const { result } = renderHook(() => useAutosave(save));
+      act(() => result.current.markDirty());
+      const asked = await ask(result);
+      // Inside the debounce window: the save went out without waiting for it.
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(asked.answer).toBe("pending");
+      await act(async () => {
+        settle(gates[0], how);
+        await asked.done;
+      });
+      expect(asked.answer).toBe(expected);
+      expect(save).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("a save already in flight, nothing new to send: it waits for that save's answer", async () => {
+    const { save, gates } = gatedSaves();
+    const { result } = renderHook(() => useAutosave(save));
+    act(() => result.current.markDirty());
+    await act(async () => {
+      void result.current.flush();
+    });
+    const asked = await ask(result);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(asked.answer).toBe("pending");
+    await act(async () => {
+      gates[0].resolve();
+      await asked.done;
+    });
+    expect(asked.answer).toBe(true);
+  });
+
+  it.each([
+    { first: "fail", second: "ok", expected: true },
+    { first: "fail", second: "fail", expected: false },
+    { first: "ok", second: "ok", expected: true },
+    { first: "ok", second: "fail", expected: false },
+  ] as const)(
+    "a save queued while it waits (a later edit's debounce ran out): the first ends $first, the second $second → $expected, and not before the second answers",
+    async ({ first, second, expected }) => {
+      const { save, gates } = gatedSaves();
+      const { result } = renderHook(() => useAutosave(save));
+      act(() => result.current.markDirty());
+      const asked = await ask(result);
+      expect(save).toHaveBeenCalledTimes(1);
+      // A later edit, and its debounce runs out while the first save is still out.
+      act(() => result.current.markDirty());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(save).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        settle(gates[0], first);
+      });
+      // The first answered and the second is out: no answer yet, whatever the first said.
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(asked.answer).toBe("pending");
+      await act(async () => {
+        settle(gates[1], second);
+        await asked.done;
+      });
+      expect(asked.answer).toBe(expected);
+      expect(result.current.status).toBe(expected ? "saved" : "error");
+    },
+  );
+
+  it("an edit that lands while it waits and is still inside its debounce: false, no save started from here, and the debounce saves it", async () => {
+    const { save, gates } = gatedSaves();
+    const { result } = renderHook(() => useAutosave(save));
+    act(() => result.current.markDirty());
+    const asked = await ask(result);
+    act(() => result.current.markDirty());
+    await act(async () => {
+      gates[0].resolve();
+      await asked.done;
+    });
+    // The list moved under the caller: it is told no, and presses again.
+    expect(asked.answer).toBe(false);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(result.current.status).toBe("dirty");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+});

@@ -18,15 +18,22 @@
  * and a first that failed left "Save failed" on screen after the second had
  * sent everything. The save callback diffs against what the server last
  * acknowledged, so the later save carries whatever the earlier one could
- * not; its answer is the whole truth. A caller that must know the screen is
- * saved (a version, a restore, a game log) awaits flush() and then reads
- * isDirty(): the promise covers every save queued so far, and a failure of
- * the newest one leaves the state dirty.
+ * not; its answer is the whole truth.
  *
- * markDirty, flush and isDirty keep their identity across renders, so they
- * are safe in effect deps. A fresh isDirty per render once re-ran the
- * editor's pagehide/unmount effect on every render, and its cleanup PUT
- * every edit at once through a keepalive fetch (LATER row 161).
+ * A caller that must know the screen is saved before it reads the saved
+ * list (a version, a restore) asks whenSettled(). "await flush(), then read
+ * isDirty()" is not that question: flush() clears the dirty flag when it
+ * QUEUES a save, not when the save answers, so a save queued while the
+ * caller waited (a later edit's debounce running out) leaves the flag clear
+ * with that save unanswered, and the earlier save's failure says nothing, as
+ * above (the independent review of 2026-11-30). whenSettled() waits until
+ * the queue stops growing and then reads the flag. The game journal still
+ * asks the older way, as it has since Y9a.
+ *
+ * markDirty, flush, isDirty and whenSettled keep their identity across
+ * renders, so they are safe in effect deps. A fresh isDirty per render once
+ * re-ran the editor's pagehide/unmount effect on every render, and its
+ * cleanup PUT every edit at once through a keepalive fetch (LATER row 161).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -38,6 +45,13 @@ export interface Autosave {
   flush: () => Promise<void>;
   /** True while unsaved edits exist (the game journal's flush-first check). Stable. */
   isDirty: () => boolean;
+  /**
+   * Save now, wait until no save is queued or in flight, and say whether the
+   * screen is saved. False: the newest save failed, or an edit landed while
+   * this waited (it is saved by its own debounce; the caller asks again).
+   * Stable.
+   */
+  whenSettled: () => Promise<boolean>;
 }
 
 /** The trailing debounce: a save starts this long after the last edit. */
@@ -87,6 +101,18 @@ export function useAutosave(save: () => Promise<void>): Autosave {
 
   const isDirty = useCallback(() => dirtyRef.current, []);
 
+  const whenSettled = useCallback(async () => {
+    let chain = flush();
+    for (;;) {
+      await chain;
+      // The newest save failed, or an edit landed while it was out: not saved, and no retry from here.
+      if (dirtyRef.current) return false;
+      // A save queued while this waited moved the chain on, and its answer is the one that counts.
+      if (chainRef.current === chain) return true;
+      chain = chainRef.current;
+    }
+  }, [flush]);
+
   useEffect(
     () => () => {
       if (timerRef.current) clearTimeout(timerRef.current);
@@ -94,5 +120,5 @@ export function useAutosave(save: () => Promise<void>): Autosave {
     [],
   );
 
-  return { status, markDirty, flush, isDirty };
+  return { status, markDirty, flush, isDirty, whenSettled };
 }
