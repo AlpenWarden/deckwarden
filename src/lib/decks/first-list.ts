@@ -28,8 +28,8 @@
  */
 import { z } from "zod";
 
-import { MAX_ENTRIES } from "@/lib/decks/editor-state";
-import { preconCards, type PreconCard } from "@/lib/decks/precon-owned";
+import { MAX_ENTRIES, type EditorEntry } from "@/lib/decks/editor-state";
+import { preconCards, type DeckPrecon, type PreconCard } from "@/lib/decks/precon-owned";
 import type { FormatDef } from "@/lib/games/types";
 
 /** Who set the baseline: the list reaching full size, or the owner's "I've made these changes". */
@@ -128,4 +128,20 @@ export function baselineDate(setAt: string, now: Date = new Date(), timeZone?: s
     ...(year(at) !== year(now) ? { year: "numeric" } : {}),
     timeZone,
   }).format(at);
+}
+
+/**
+ * FIRST-LIST: the baseline a save sets, or null. A deck with none, no precon
+ * lineage and a full list takes that list as its first full list (the
+ * owner's call 1); every other save sets nothing. Pure over its inputs, so
+ * save() and the keepalive copy call the one rule.
+ */
+export function firstListStamp(
+  baseline: DeckBaseline | null,
+  precon: DeckPrecon | null,
+  format: FormatDef | null,
+  entries: readonly EditorEntry[],
+): DeckBaseline | null {
+  if (baseline || precon || !format || !listComplete(entries, format)) return null;
+  return baselineOf(entries, format, "complete", new Date().toISOString());
 }

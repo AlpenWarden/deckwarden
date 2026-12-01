@@ -17,6 +17,13 @@
  * /api/decks/[id]; a hidden tab, pagehide and unmount flush with keepalive
  * fetch so no edit is lost mid-navigation or to a discarded tab.
  *
+ * Since 2026-11-30 (the reviewed plan's findings 3 and 4) this component is
+ * the working deck's one owner and no longer its plumbing: the saved fields
+ * are one table (src/lib/decks/save-fields.ts), the baselines, the draft's
+ * create, the debounced save and the keepalive copy are
+ * use-deck-persistence.ts, and the owner's GET with its checks is
+ * load-deck.ts, whose result `hydrate` applies here.
+ *
  * R3 (REDESIGN.md §2 "Desktop builder"): the editor's own header
  * (EditorHeader — game/format chip, name, the fixed-width save slot, Share
  * primary, More; the mark and the appearance menu moved up to the site
@@ -216,6 +223,7 @@ import {
   type EditorPane,
 } from "@/components/editor/editor-layout";
 import { HistoryDialog } from "@/components/editor/history-dialog";
+import { loadEditableDeck } from "@/components/editor/load-deck";
 import { ExportDialog, ImportDialog } from "@/components/editor/import-export";
 import { ChangesSheet, PreconChangesSheet } from "@/components/editor/precon-changes-sheet";
 import { RecommendationsPanel } from "@/components/editor/recommendations-panel";
@@ -225,7 +233,11 @@ import { TargetFitSheet, type TargetFitApply } from "@/components/editor/target-
 import { TargetUpSheet } from "@/components/editor/target-up-sheet";
 import { ShareDialog, type DeckVisibility } from "@/components/editor/share-dialog";
 import { ShortcutsSheet } from "@/components/editor/shortcuts-sheet";
-import { useAutosave } from "@/components/editor/use-autosave";
+import {
+  useDeckPersistence,
+  writeHeaders,
+  type MintedDeck,
+} from "@/components/editor/use-deck-persistence";
 import { useEditorHotkeys } from "@/components/editor/use-editor-hotkeys";
 import { useFirstApproval } from "@/components/editor/use-first-approval";
 import { useKeyboardInset } from "@/components/editor/use-keyboard-inset";
@@ -271,21 +283,19 @@ import {
   type TakenRow,
 } from "@/lib/decks/editor-state";
 import type { ForkCredit } from "@/lib/decks/fork-credit";
+import { suggestionGoals, withTarget, withTotal, type DeckGoals } from "@/lib/decks/goals";
 import {
-  goalsPatchBody,
-  readGoals,
-  suggestionGoals,
-  withTarget,
-  withTotal,
-  type DeckGoals,
-} from "@/lib/decks/goals";
-import { baselineDate, baselineOf, listComplete, type DeckBaseline } from "@/lib/decks/first-list";
+  baselineDate,
+  baselineOf,
+  firstListStamp,
+  listComplete,
+  type DeckBaseline,
+} from "@/lib/decks/first-list";
 import { FIRST_LIST_COPY } from "@/lib/decks/first-list-copy";
 import { beyondPrecon, preconChanges, type PreconChanges } from "@/lib/decks/precon-changes";
 import {
   ownedForPricing,
   ownedPreconCopies,
-  ownsPreconPatchBody,
   preconCards,
   type DeckPrecon,
 } from "@/lib/decks/precon-owned";
@@ -294,26 +304,11 @@ import type { LogResult } from "@/lib/journal/games";
 import type { ImportOutcome } from "@/lib/decks/import";
 import { clearPickIntent, pickIntentFor, writePickIntent } from "@/lib/decks/leader-pick-intent";
 import { hasLeader, snapshotBody } from "@/lib/decks/panel-view";
-import {
-  cardsSaveBody,
-  EMPTY_SAVE_SOURCE,
-  metaPatchBody,
-  nothingToSay,
-  SAVE_FIELDS,
-  savedBodies,
-  type SavedBodies,
-  type SaveSource,
-} from "@/lib/decks/save-fields";
 import { MAYBE_COPY } from "@/lib/decks/maybe-copy";
 import { isPlayableZone, maybeZoneOf, playableEntries, tokenZoneOf } from "@/lib/decks/playable";
 import { addMorePhrase, deckProgress } from "@/lib/decks/progress";
 import { startDoors } from "@/lib/decks/start-doors";
-import {
-  DECK_TOKEN_HEADER,
-  getDeckToken,
-  removeDeckToken,
-  setDeckToken,
-} from "@/lib/decks/token-store";
+import { DECK_TOKEN_HEADER, getDeckToken, removeDeckToken } from "@/lib/decks/token-store";
 import { toDeckSnapshot } from "@/lib/decks/validation";
 import { getAdapter } from "@/lib/games/registry";
 import { deckEstimate, FIT_COPY } from "@/lib/recommend/fit";
@@ -328,62 +323,6 @@ import type {
   ValidationIssue,
 } from "@/lib/games/types";
 
-interface DeckResponse {
-  deck: {
-    id: string;
-    publicId: string;
-    game: GameId | null;
-    format: string | null;
-    name: string;
-    description: string | null;
-    notes: string | null;
-    visibility: DeckVisibility;
-    isOwner: boolean;
-    /** Fork credit (P3.6), resolved for this viewer; null = not a fork. */
-    forkedFrom: ForkCredit | null;
-    /** The decks-row leader order (R2): keeps a partner deck's art leader stable across reloads. */
-    leaderIds: string[];
-    /** The deck's goals (Y4b) — the owner's wire carries every one. */
-    goals?: DeckGoals | null;
-    /** The derived tokens the owner hid (TOKEN-FILL) — the owner's wire alone. */
-    hiddenTokens?: string[] | null;
-    /** The precon the deck started from and the answer (PRECON-OWNED) — the owner's wire alone. */
-    precon?: DeckPrecon | null;
-    /** The list a hand-built deck's changes count from (FIRST-LIST) — the owner's wire alone. */
-    baseline?: DeckBaseline | null;
-  };
-  cards: {
-    cardId: string;
-    zone: string;
-    qty: number;
-    tags: string[];
-    printingId: string | null;
-    card: CardWire;
-  }[];
-  /** Ids among `cards` the signed-in requester owns any printing of (P3.7). */
-  owned: string[];
-  /** Whether the requester has imported a collection at all (P3.7). */
-  hasCollection: boolean;
-  /** FIRST-LIST: the baseline's cards the list no longer holds — the owner's wire alone. */
-  baselineCards?: CardWire[];
-}
-
-/**
- * FIRST-LIST: the baseline a save sets, or null. A deck with none, no precon
- * lineage and a full list takes that list as its first full list (the
- * owner's call 1); every other save sets nothing. Pure over its inputs, so
- * save() and the keepalive copy call the one rule.
- */
-function firstListStamp(
-  baseline: DeckBaseline | null,
-  precon: DeckPrecon | null,
-  format: FormatDef | null,
-  entries: readonly EditorEntry[],
-): DeckBaseline | null {
-  if (baseline || precon || !format || !listComplete(entries, format)) return null;
-  return baselineOf(entries, format, "complete", new Date().toISOString());
-}
-
 type LoadState =
   | { state: "loading" }
   | { state: "error"; message: string }
@@ -394,13 +333,6 @@ type RightTab = "card" | "suggest" | "combos" | "cuts" | "analytics" | "hand";
 
 /** Add-toast lifetime (F3): long enough to reach Undo, short enough to never stack up. */
 const TOAST_MS = 5000;
-/**
- * How long a save waits on keepalive copies still in flight (LATER row 163):
- * long enough for a slow write to answer, short enough that a copy whose
- * answer never comes back (sent as the page froze or left) can't hold the
- * autosave for good.
- */
-const KEEPALIVE_WAIT_MS = 10_000;
 
 /**
  * The phone's Tools strip (U4b): one row of six at 360 px. The list spans
@@ -417,7 +349,6 @@ const PHONE_STRIP_CLASS =
   "w-full justify-start gap-0 overflow-x-auto [scrollbar-width:none] scroll-cue-x";
 const PHONE_TAB_CLASS = "flex-[1_0_auto] px-1 text-[0.8125rem] pointer-coarse:min-w-11";
 
-/** Write headers: token when this browser holds one, else the session cookie authenticates. */
 /**
  * The editor's Maybe rule (MAYBE-LIST): a card that goes into a deck zone
  * leaves Maybe. `list` without the Maybe rows of `cardIds` when `zoneId`
@@ -437,14 +368,6 @@ function leaveForDeck(
     ? leaveMaybe(list, format, cardIds)
     : { entries: [...list], left: [] };
 }
-
-function writeHeaders(deckId: string): Record<string, string> {
-  const token = getDeckToken(deckId);
-  return { "Content-Type": "application/json", ...(token ? { [DECK_TOKEN_HEADER]: token } : {}) };
-}
-
-/** What a fresh server deck would save: a draft's baselines before any edit. */
-const FRESH_SAVED: SavedBodies = savedBodies(EMPTY_SAVE_SOURCE);
 
 export function DeckEditor({
   deckId: initialDeckId,
@@ -649,181 +572,38 @@ export function DeckEditor({
   const baselineWaitsRef = useRef(false);
   // FIRST-LIST: the format the save's stamp counts a full list by (the draft's now, a loaded deck's at hydrate).
   const formatRef = useRef<FormatDef | null>(load.state === "ready" ? load.format : null);
-  // What the server last acknowledged, one body per saved field (the table
-  // in save-fields.ts: the list, the meta, and a PATCH body of its own for
-  // the goals, the hidden tokens, the precon answer and the baseline).
-  const lastSavedRef = useRef<SavedBodies>({ ...FRESH_SAVED });
-  // The working deck as the save reads it: the refs, at the moment of the call.
-  const saveSource = useCallback(
-    (): SaveSource => ({
-      entries: entriesRef.current,
-      meta: metaRef.current,
-      goals: goalsRef.current,
-      hiddenTokens: hiddenRef.current,
-      precon: preconRef.current,
-      baseline: baselineRef.current,
-    }),
-    [],
-  );
-
-  // The live deck id: the prop for existing decks, set by ensureDeck once a
-  // draft's first save creates the row. A ref because save/keepalive closures
-  // must see the fresh id without re-subscribing.
-  const deckIdRef = useRef<string | null>(initialDeckId);
-  const createChainRef = useRef<Promise<string> | null>(null);
-  // Keepalive copies still in flight (LATER row 163), settled or not: the
-  // next save waits for their answers before it diffs.
-  const keepaliveRef = useRef<Promise<void> | null>(null);
-
-  /**
-   * Draft mode's whole point (P2.8 follow-up): the deck row is created by the
-   * FIRST flush that has something to say — a card added or a name typed —
-   * never by merely opening /decks/new. Click around and leave, and nothing
-   * lands on your account. Single-flight so a debounce/flush race can't mint
-   * two decks; a failed create clears the chain so autosave's retry re-runs
-   * it instead of wedging.
-   */
-  const ensureDeck = useCallback(async (): Promise<string> => {
-    if (deckIdRef.current) return deckIdRef.current;
-    createChainRef.current ??= (async () => {
-      // A seeded draft's name rides the create itself (W8b): the precon
-      // seeder wrote metaRef.name AND the meta baseline, so without this
-      // the row would mint as "Untitled deck" and nothing would ever PATCH
-      // the name in. A typed name goes along too — its PATCH then no-ops
-      // into the debounced meta diff as before.
-      const name = metaRef.current.name.trim();
-      // Goals ride the create too (Y4b): a target or an answer is a real
-      // edit, and the draft mints with it — see the baseline below.
-      const goals = goalsRef.current;
-      // The precon a seeded draft came from (PRECON-OWNED) rides it whatever
-      // edit mints the row, and so does its answer when it came first.
-      const precon = preconRef.current;
-      const res = await fetch("/api/decks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // `website` is the create route's honeypot — always sent empty.
-        body: JSON.stringify({
-          game: draftGame,
-          format: draftFormat,
-          ...(name ? { name } : {}),
-          ...(goals ? { goals } : {}),
-          ...(precon
-            ? {
-                fromPrecon: precon.slug,
-                ...(precon.owns !== null ? { ownsPrecon: precon.owns } : {}),
-              }
-            : {}),
-          website: "",
-        }),
-      });
-      if (!res.ok) throw new Error(`Deck creation failed (${res.status})`);
-      const json: {
-        deck: { id: string; publicId: string; visibility: DeckVisibility };
-        claimToken: string | null;
-      } = await res.json();
-      // Adopt the deck before the token check: if storage is broken the row
-      // exists either way, and retrying must not mint duplicates.
-      deckIdRef.current = json.deck.id;
-      // The row holds the goals the create carried: no PATCH for them (a
-      // change made while the create was in flight still differs, and saves).
-      lastSavedRef.current.goals = goalsPatchBody(goals);
-      // The same for the precon's answer (PRECON-OWNED).
-      lastSavedRef.current.precon = ownsPreconPatchBody(precon?.owns ?? null);
-      setLiveDeckId(json.deck.id);
-      setShare({
-        publicId: json.deck.publicId,
-        visibility: json.deck.visibility,
-        accountDeck: json.claimToken === null,
-      });
-      // Same editor, real URL from here on — reloads and back/forward land on
-      // /decks/[id]/edit; no remount, no lost pane state.
-      window.history.replaceState(null, "", `/decks/${json.deck.id}/edit`);
-      if (json.claimToken && !setDeckToken(json.deck.id, json.claimToken)) {
-        throw new Error(
-          "Couldn't store this deck's edit key. Enable browser storage and try again.",
-        );
-      }
-      return json.deck.id;
-    })().catch((err: unknown) => {
-      if (!deckIdRef.current) createChainRef.current = null;
-      throw err;
+  // Persistence (use-deck-persistence.ts): the bodies the server last
+  // acknowledged, the draft's lazily created row, the debounced save and the
+  // tab-exit keepalive copy, all over the working deck's refs above. This
+  // component stays the one owner of the working deck: the hook reads the
+  // refs when a request fires, and writes one of them in one case
+  // (FIRST-LIST's stamp when a full list first goes out; the state follows).
+  const handleMinted = useCallback((deck: MintedDeck) => {
+    setLiveDeckId(deck.id);
+    setShare({
+      publicId: deck.publicId,
+      visibility: deck.visibility,
+      accountDeck: deck.accountDeck,
     });
-    return createChainRef.current;
-  }, [draftGame, draftFormat]);
-
-  /**
-   * A draft with nothing to say (LATER row 164): no row yet, and the list and
-   * the meta still serialize to their baselines — what a fresh server deck
-   * would save. An edit undone back to nothing leaves a draft here: a seeded
-   * commander removed, a typed name erased.
-   */
-  const isBlankDraft = useCallback(
-    // The fields that mint a row (save-fields.ts): the list, the meta, a
-    // target or an answer (Y4b, D5) and the precon's answer (PRECON-OWNED).
-    () => deckIdRef.current === null && nothingToSay(saveSource(), lastSavedRef.current),
-    [saveSource],
-  );
-
-  const save = useCallback(async () => {
-    // A blank draft mints nothing: the row is for the first flush that has
-    // something to say. useAutosave settles back to "saved", so the slot
-    // reads "Draft" again and the draft-only doors stay.
-    if (isBlankDraft()) return;
-    const deckId = await ensureDeck();
-    // A keepalive copy still in flight (a hidden tab, LATER row 163) answers
-    // first: a newer list never races an older copy to the server, and a
-    // copy that failed leaves its diff for this save. Bounded, and waited
-    // out once: a copy whose answer never comes can't wedge the autosave.
-    const pending = keepaliveRef.current;
-    if (pending) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([
-        pending,
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, KEEPALIVE_WAIT_MS);
-        }),
-      ]);
-      clearTimeout(timer);
-      if (keepaliveRef.current === pending) keepaliveRef.current = null;
-    }
-    // FIRST-LIST: the save that first sends a full list sets the baseline to
-    // it; its PATCH follows the list's PUT below.
-    const stamped = firstListStamp(
-      baselineRef.current,
-      preconRef.current,
-      formatRef.current,
-      entriesRef.current,
-    );
-    if (stamped) {
-      baselineRef.current = stamped;
-      setBaseline(stamped);
-    }
-    // Every saved field in the table's order (save-fields.ts): the list
-    // first, then the deck row's settings, each a body of its own, so the
-    // goals' PATCH leaves updated_at and the deck's place in every "recent"
-    // order alone (Y4b). A field goes when its body differs from the one the
-    // server last acknowledged, and is acknowledged on its own answer: a
-    // save refused half-way leaves the rest for the retry. The body is read
-    // when its turn comes, so a name typed during the list's PUT rides this
-    // save's PATCH. A draft's goals and precon answer rode its create
-    // (ensureDeck moved those baselines).
-    const headers = writeHeaders(deckId);
-    for (const field of SAVE_FIELDS) {
-      // FIRST-LIST, the owner's call 4: the baseline a full deck loaded with
-      // waits for the list's own write (a target or a rename alone is no
-      // change to the deck); the list is first, so it follows in this save.
-      if (field.key === "baseline" && baselineWaitsRef.current) continue;
-      const body = field.body(saveSource());
-      if (body === lastSavedRef.current[field.key]) continue;
-      const res = await fetch(field.url(deckId), { method: field.method, headers, body });
-      if (!res.ok) throw new Error(field.refused(res.status));
-      lastSavedRef.current[field.key] = body;
-      if (field.key === "cards") baselineWaitsRef.current = false;
-    }
-  }, [isBlankDraft, ensureDeck, saveSource]);
-
-  const autosave = useAutosave(save);
-  const { markDirty, isDirty, flush } = autosave;
+  }, []);
+  const { deckIdRef, autosave, isBlankDraft, acknowledge, saveScreenFirst } = useDeckPersistence({
+    initialDeckId,
+    draftGame,
+    draftFormat,
+    working: {
+      entriesRef,
+      metaRef,
+      goalsRef,
+      hiddenRef,
+      preconRef,
+      baselineRef,
+      baselineWaitsRef,
+      formatRef,
+    },
+    onMinted: handleMinted,
+    onBaseline: setBaseline,
+  });
+  const { markDirty, flush } = autosave;
 
   // Hydrate from the server (GET joins card data — no N+1): once on mount for
   // an existing deck, and again after a version restore (P3.6) replaced the
@@ -832,90 +612,42 @@ export function DeckEditor({
   // has no server row yet — its ready state and baselines were set at init.
   const hydrate = useCallback(
     async (deckId: string, signal?: AbortSignal) => {
-      const token = getDeckToken(deckId);
-      const res = await fetch(`/api/decks/${deckId}`, {
-        headers: token ? { [DECK_TOKEN_HEADER]: token } : {},
-        signal,
-        cache: "no-store",
-      });
-      // A private deck this browser holds no key for answers the unknown id's 404
-      // (route-helpers.ts), so the one message covers both.
-      if (res.status === 404) {
-        throw new Error("Deck not found. If it's private, this browser doesn't have its key.");
-      }
-      if (!res.ok) throw new Error(`Failed to load deck (${res.status}).`);
-      const json: DeckResponse = await res.json();
-      if (!json.deck.isOwner) {
-        throw new Error(
-          "You don't have edit access to this deck on this browser. " +
-            "The edit key lives where the deck was created, and if you've " +
-            "claimed it into an account, sign in from the Account page first.",
-        );
-      }
-      const adapter = json.deck.game ? getAdapter(json.deck.game) : null;
-      const format = adapter?.formats.find((f) => f.code === json.deck.format);
-      if (!adapter || !format) throw new Error("This deck has an unknown game or format.");
-
-      // The wire sorts by name within a zone; leaders take the decks-row
-      // order instead (R2) so the art leader of a partner deck is the same
-      // one before and after a reload, and the next save writes it back.
-      const loadedEntries: EditorEntry[] = orderLeadersBy(
-        json.cards.map((c) => ({
-          cardId: c.cardId,
-          zone: c.zone,
-          qty: c.qty,
-          tags: c.tags,
-          ...(c.printingId ? { printingId: c.printingId } : {}),
-        })),
-        format,
-        json.deck.leaderIds ?? [],
-      );
-      entriesRef.current = loadedEntries;
-      metaRef.current = {
-        name: json.deck.name,
-        description: json.deck.description ?? "",
-        notes: json.deck.notes ?? "",
-      };
-      goalsRef.current = readGoals(json.deck.goals);
-      hiddenRef.current = normalizeHiddenTokens(json.deck.hiddenTokens);
-      preconRef.current = json.deck.precon ?? null;
+      // The GET, the edit-access checks and the wire's shapes are load-deck.ts's;
+      // a refusal throws the load screen's sentence.
+      const loaded = await loadEditableDeck(deckId, signal);
+      const { adapter, format } = loaded;
+      entriesRef.current = loaded.entries;
+      metaRef.current = loaded.meta;
+      goalsRef.current = loaded.goals;
+      hiddenRef.current = loaded.hiddenTokens;
+      preconRef.current = loaded.precon;
       formatRef.current = format;
-      baselineRef.current = json.deck.baseline ?? null;
+      baselineRef.current = loaded.baseline;
       // Every field as the server holds it now (the refs above are the loaded deck).
-      lastSavedRef.current = savedBodies(saveSource());
+      acknowledge();
       // FIRST-LIST, the owner's call 4: a list already full with no baseline
       // keeps itself as it loaded. Not saved here (a load writes nothing): it
       // differs from the saved body, so the next edit's save sends it.
       if (!baselineRef.current) {
-        baselineRef.current = firstListStamp(null, preconRef.current, format, loadedEntries);
+        baselineRef.current = firstListStamp(null, preconRef.current, format, loaded.entries);
       }
-      baselineWaitsRef.current = baselineRef.current !== null && !json.deck.baseline;
-      setEntries(loadedEntries);
+      baselineWaitsRef.current = baselineRef.current !== null && !loaded.baseline;
+      setEntries(loaded.entries);
       setGoals(goalsRef.current);
       setHiddenTokens(hiddenRef.current);
       setPrecon(preconRef.current);
       setBaseline(baselineRef.current);
-      // FIRST-LIST: the baseline's cut cards join the map, so "Take out" names them.
-      setCards(
-        new Map([
-          ...(json.baselineCards ?? []).map((c) => [c.id, toEditorCard(c)] as const),
-          ...json.cards.map((c) => [c.cardId, toEditorCard(c.card)] as const),
-        ]),
-      );
-      setDeckName(json.deck.name);
-      setDetails({ description: json.deck.description ?? "", notes: json.deck.notes ?? "" });
-      setShare({
-        publicId: json.deck.publicId,
-        visibility: json.deck.visibility,
-        accountDeck: token === null,
-      });
-      setForkedFrom(json.deck.forkedFrom ?? null);
-      setOwned(new Set(json.owned ?? []));
-      setHasCollection(json.hasCollection ?? false);
-      ownedCheckedRef.current = new Set(json.cards.map((c) => c.cardId));
+      setCards(loaded.cards);
+      setDeckName(loaded.meta.name);
+      setDetails({ description: loaded.meta.description, notes: loaded.meta.notes });
+      setShare(loaded.share);
+      setForkedFrom(loaded.forkedFrom);
+      setOwned(loaded.owned);
+      setHasCollection(loaded.hasCollection);
+      ownedCheckedRef.current = new Set(loaded.entries.map((e) => e.cardId));
       setLoad({ state: "ready", adapter, format });
     },
-    [saveSource],
+    [acknowledge],
   );
 
   // ONE seeder per draft (X3): a precon list beats a random roll beats a
@@ -1049,7 +781,7 @@ export function DeckEditor({
     } catch {
       sayNoRoll();
     }
-  }, [load, markDirty]);
+  }, [load, markDirty, deckIdRef]);
   const seededSurpriseRef = useRef(false);
   useEffect(() => {
     if (draftSeed !== "surprise" || seededSurpriseRef.current) return;
@@ -1125,7 +857,7 @@ export function DeckEditor({
         // The product's name, state-only: baseline moves WITH metaRef so
         // nothing turns dirty — ensureDeck sends it when the row mints.
         metaRef.current = { ...metaRef.current, name: json.deck.name };
-        lastSavedRef.current.meta = metaPatchBody(metaRef.current);
+        acknowledge(["meta"]);
         setDeckName(json.deck.name);
         // The precon itself (PRECON-OWNED), off the same response, state
         // only: its own list in its own quantities and no answer yet (the
@@ -1147,7 +879,7 @@ export function DeckEditor({
         setSeedSettled(true);
       }
     })();
-  }, [draftSeed, draftFromSlug, load]);
+  }, [draftSeed, draftFromSlug, load, acknowledge]);
 
   // "Build around this combo" (X3, WAVE3.md D3): ONE GET /api/combos/[key]
   // answers every piece as a full wire — the piece whose external key is
@@ -1293,95 +1025,6 @@ export function DeckEditor({
     return () => controller.abort();
   }, [initialDeckId, hydrate]);
 
-  // Flush pending edits when the tab goes hidden or closes (pagehide), or
-  // the component unmounts on client-side navigation. keepalive lets the
-  // request outlive the page; the await-less send is the best a closing tab
-  // allows. Hidden is the Page Lifecycle's last reliable event on a phone:
-  // an OS that discards a backgrounded tab, or a crash, sends no pagehide
-  // (LATER row 163). A draft whose deck doesn't exist yet has nothing
-  // persisted to protect — leaving inside the first debounce window drops
-  // that sliver of input rather than minting the empty deck this feature
-  // exists to prevent.
-  //
-  // The gate is the body diff alone, and a baseline moves only when its copy
-  // is answered OK (row 163): a list the debounced save has in flight goes
-  // again (flush cleared the dirty flag first, and a full replace is
-  // idempotent), and a copy that failed — the page back from the
-  // back/forward cache, or a hidden tab gone offline — leaves its diff for
-  // the next save instead of a silent "Saved". save() waits on the copies.
-  //
-  // The deps must stay empty: the cleanup's flush then runs on unmount only.
-  // A dep that changed per render sent every edit at once through an
-  // unchecked keepalive PUT, bypassing the debounce (LATER row 161).
-  useEffect(() => {
-    const flushKeepalive = () => {
-      const deckId = deckIdRef.current;
-      if (!deckId) return;
-      const headers = writeHeaders(deckId);
-      const copies: Promise<void>[] = [];
-      // FIRST-LIST: a list going out full for the first time sets the
-      // baseline here too (save()'s rule), so a tab closed on its 100th card
-      // keeps it. Only with that list: a hidden tab with nothing to send writes nothing.
-      if (cardsSaveBody(entriesRef.current) !== lastSavedRef.current.cards) {
-        // The list goes: a baseline a full deck loaded with goes with it (call 4).
-        baselineWaitsRef.current = false;
-        const stamped = firstListStamp(
-          baselineRef.current,
-          preconRef.current,
-          formatRef.current,
-          entriesRef.current,
-        );
-        if (stamped) {
-          baselineRef.current = stamped;
-          setBaseline(stamped);
-        }
-      }
-      // The same table the save walks (save-fields.ts), so a field can't be
-      // saved while editing and forgotten here. The delivery is this path's
-      // own: every differing field at once, keepalive, nothing awaited, a
-      // baseline moved only on an OK answer.
-      const source = saveSource();
-      for (const field of SAVE_FIELDS) {
-        // A deck loaded full holds its baseline unsaved until the list's own
-        // copy goes (the owner's call 4); any other baseline goes as it is.
-        if (field.key === "baseline" && baselineWaitsRef.current) continue;
-        const body = field.body(source);
-        if (body === lastSavedRef.current[field.key]) continue;
-        copies.push(
-          (async () => {
-            try {
-              const res = await fetch(field.url(deckId), {
-                method: field.method,
-                headers,
-                body,
-                keepalive: true,
-              });
-              if (res.ok) lastSavedRef.current[field.key] = body;
-            } catch {
-              // Lost to the network: the diff stays for the next save.
-            }
-          })(),
-        );
-      }
-      if (copies.length === 0) return;
-      const settled: Promise<void> = Promise.all([keepaliveRef.current, ...copies]).then(() => {
-        if (keepaliveRef.current === settled) keepaliveRef.current = null;
-      });
-      keepaliveRef.current = settled;
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden") flushKeepalive();
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("pagehide", flushKeepalive);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("pagehide", flushKeepalive);
-      flushKeepalive();
-    };
-    // saveSource never changes (it reads refs), so this is still mount and unmount only.
-  }, [saveSource]);
-
   /** Apply a pure edit result; returns the error (if any) for pane-local display. */
   const applyEdit = useCallback(
     (result: EditResult): string | undefined => {
@@ -1445,7 +1088,7 @@ export function DeckEditor({
       game: adapter.id,
     });
     void flush();
-  }, [adapter, flush]);
+  }, [adapter, flush, deckIdRef]);
   const openShortcuts = useCallback(() => {
     setDialogFromMenu(false);
     setDialog("shortcuts");
@@ -2295,17 +1938,20 @@ export function DeckEditor({
   // rare action and the Share dialog wants the result before it re-renders.
   // Unreachable in a pre-create draft (the Share button needs `share`, which
   // ensureDeck sets) — the guard is belt-and-suspenders.
-  const setVisibility = useCallback(async (visibility: DeckVisibility) => {
-    const deckId = deckIdRef.current;
-    if (!deckId) return;
-    const res = await fetch(`/api/decks/${deckId}`, {
-      method: "PATCH",
-      headers: writeHeaders(deckId),
-      body: JSON.stringify({ visibility }),
-    });
-    if (!res.ok) throw new Error(`Visibility change failed (${res.status})`);
-    setShare((prev) => (prev ? { ...prev, visibility } : prev));
-  }, []);
+  const setVisibility = useCallback(
+    async (visibility: DeckVisibility) => {
+      const deckId = deckIdRef.current;
+      if (!deckId) return;
+      const res = await fetch(`/api/decks/${deckId}`, {
+        method: "PATCH",
+        headers: writeHeaders(deckId),
+        body: JSON.stringify({ visibility }),
+      });
+      if (!res.ok) throw new Error(`Visibility change failed (${res.status})`);
+      setShare((prev) => (prev ? { ...prev, visibility } : prev));
+    },
+    [deckIdRef],
+  );
 
   const handleDetailsChange = useCallback(
     (next: DeckDetails) => {
@@ -2472,35 +2118,26 @@ export function DeckEditor({
     router.replace(token !== null ? "/" : "/account");
     router.refresh();
     return null;
-  }, [router]);
+  }, [router, deckIdRef]);
 
-  // What everything cut from the SAVED list needs first: the screen saved.
-  // The game journal has asked this way since Y9a (the list a game keeps is
-  // the list on screen); a version and a restore ask the same since
-  // 2026-11-30 (the reviewed plan's finding 1): Save version freezes the
-  // saved list, and Restore keeps it as the safety version. flush() covers
-  // the debounce window and waits for every save already queued, but it
-  // swallows a failure, so the answer is the dirty flag: a save that failed
-  // leaves it set, and the dialog sends nothing and says so.
-  const saveScreenFirst = useCallback(async () => {
-    await flush();
-    return !isDirty();
-  }, [flush, isDirty]);
   // Version restore (P3.6): re-hydrate from the server after the swap. The
   // preview card may now be out of the deck — harmless.
   const afterRestore = useCallback(async () => {
     const deckId = deckIdRef.current;
     if (deckId) await hydrate(deckId);
-  }, [hydrate]);
+  }, [hydrate, deckIdRef]);
   // A game logged: the dialog closes so the toast's Undo is reachable (a
   // modal blocks it), and that Undo is the games route's DELETE — the game
   // and, when no other game was played with it, the snapshot it minted
   // (the shared toast, logged-toast.ts — Y9b's doors raise the same one).
-  const handleLogged = useCallback((logged: LogResult) => {
-    setDialog(null);
-    const deckId = deckIdRef.current;
-    if (deckId) showLoggedToast(deckId, logged);
-  }, []);
+  const handleLogged = useCallback(
+    (logged: LogResult) => {
+      setDialog(null);
+      const deckId = deckIdRef.current;
+      if (deckId) showLoggedToast(deckId, logged);
+    },
+    [deckIdRef],
+  );
 
   // The copies the DECK holds (MAYBE-LIST: a Maybe card is not in the deck):
   // the search row's ×N, Suggestions' "In deck ✓" and the Combo Radar's
