@@ -147,7 +147,7 @@ describe("DeckEditor — a dialog whose chunk does not arrive (the reviewed plan
     const menu = await pollFor(() => screen.queryByRole("menu", { name: "More" }));
     fireEvent.click(within(menu).getByRole("menuitem", { name: "History" }));
     const toast = await pollFor(() =>
-      screen.queryByText("Couldn't open that. Check your connection and try again."),
+      screen.queryByText("Couldn't open that. Check your connection, or reload the page."),
     );
     expect(toast).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "Deck history" })).toBeNull();

@@ -1944,13 +1944,16 @@ export function DeckEditor({
   }, [router, deckIdRef]);
 
   // History and Games… load on demand (lazy-dialogs.tsx). A chunk that
-  // could not be fetched (a dropped connection, a tab open across a deploy)
-  // closes the dialog and says so; the list on screen is untouched, and the
-  // next open asks for the chunk again.
+  // could not be fetched closes the dialog and says so; the list on screen
+  // is untouched, and the next open asks for the chunk again. After a
+  // dropped connection that works. In a tab left open across a deploy it
+  // cannot (the old build's chunk is gone), so the sentence names the reload
+  // too. Until the chunk answers nothing is on screen and the editor stays
+  // usable; there is no timeout of our own (LATER.md).
   const dialogLoadFailed = useCallback(() => {
     setDialog(null);
     toast.add({
-      title: "Couldn't open that. Check your connection and try again.",
+      title: "Couldn't open that. Check your connection, or reload the page.",
       type: "error",
       timeout: TOAST_MS,
     });

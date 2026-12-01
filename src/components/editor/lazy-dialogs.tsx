@@ -16,11 +16,20 @@
  * and keeps the rejection for good, so the dialog could never open again
  * without a reload. `createLazyDialog` asks again on the next open and
  * hands the failure to the caller, which closes the dialog and says so; the
- * editor and its list stay as they were.
+ * editor and its list stay as they were. After a dropped connection the
+ * next open fetches the chunk. In a tab left open across a deploy the old
+ * build's chunk is gone, so every open fails until the page is reloaded,
+ * which the caller's sentence names.
  *
  * Until the chunk arrives the component renders nothing: the menu has
  * closed, focus is back on More, and the dialog takes it when it mounts.
- * Once loaded, every later open renders on its first commit.
+ * That wait is not shown and has no timeout of its own: the editor stays
+ * usable (its `/` and `?` keys are off, a dialog being open), and a request
+ * that stalls holds that state for as long as the browser lets it
+ * (LATER.md; the independent review of 2026-11-30). With the preload it
+ * measured a tenth to a fifth of a second on Slow 4G when the item is
+ * pressed the instant the menu opens. Once loaded, every later open renders
+ * on its first commit.
  */
 import { useEffect, useState, type ComponentProps, type ComponentType } from "react";
 

@@ -18,10 +18,12 @@
  * numbers are tabular. The date, the player and a partner sit under the
  * event; a decklist link sits under the record. On a phone the event has a
  * line to itself, with the placement and the record under it and the date
- * and player under those. The reading order in the markup is unchanged
- * ("1st of 65 at <event>"), and every link a row had it still has: the
- * event's page here, the event on the source (the required credit and a
- * smoke pin), and the decklist where the source gave one.
+ * and player under those. A row still opens "1st of 65 at <event>" in the
+ * markup; the record now comes before the date and the player there, as it
+ * does on screen (it sat between them, "Sep 1, 2026 · 4–1–0 by Pat"). Every
+ * link a row had it still has: the event's page here, the event on the
+ * source (the required credit and a smoke pin), and the decklist where the
+ * source gave one.
  *
  * Cold-start rule: with no finishes it renders nothing, never an empty shelf.
  */
