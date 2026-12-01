@@ -39,7 +39,7 @@
  * side is up lives on the client alone, so the page stays ISR. A hub without
  * a back renders the hero it always did, element for element.
  */
-import { ArrowLeftIcon, ArrowRightIcon, ArrowUpRightIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -79,7 +79,7 @@ import {
 } from "@/lib/hub/queries";
 import { HERO_TILT_DEG } from "@/lib/motion/tilt";
 import { breadcrumbJsonLd, JsonLd } from "@/lib/seo/jsonld";
-import { eventDateLabel, ordinal } from "@/lib/tournaments/format";
+import { TopFinishes } from "@/components/tournaments/top-finishes";
 import { loadTopFinishes, TOP_FINISHES_SHOWN } from "@/lib/tournaments/queries";
 
 export const revalidate = 3600;
@@ -366,96 +366,20 @@ export default async function CommanderHubPage({ params }: PageProps<"/c/[slug]"
         </section>
       )}
 
-      {tournamentsMeta && topFinishes.total > 0 && (
-        <section aria-label="Top finishes" className="mt-10 max-w-2xl">
-          <h2 className="type-section">Top finishes</h2>
-          <ul className="mt-2 divide-y rounded-lg border">
-            {topFinishes.finishes.map((finish) => {
-              const partners = finish.leaderNames.filter((name) => name !== leader.name);
-              const record =
-                finish.wins !== null && finish.losses !== null
-                  ? `${finish.wins}–${finish.losses}–${finish.draws ?? 0}`
-                  : null;
-              return (
-                <li
-                  key={`${finish.externalKey}-${finish.placement}`}
-                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3 py-2"
-                >
-                  <span className="min-w-0">
-                    <span className="text-sm">
-                      <span className="font-semibold tabular-nums">
-                        {ordinal(finish.placement)}
-                      </span>{" "}
-                      <span className="text-muted-foreground">of {finish.playerCount}</span> at{" "}
-                      {/* W10: the event name goes to our event page; the external
-                          source link stays on every row (attribution + smoke pin). */}
-                      <Link
-                        href={`/tournaments/${finish.tournamentId}`}
-                        className="font-medium underline-offset-2 hover:underline"
-                      >
-                        {finish.eventName}
-                      </Link>{" "}
-                      <a
-                        href={tournamentsMeta.eventUrl(finish.externalKey)}
-                        rel="noreferrer"
-                        target="_blank"
-                      >
-                        <ArrowUpRightIcon aria-hidden className="inline size-3.5 align-[-0.15em]" />
-                        <span className="sr-only">on {tournamentsMeta.sourceLabel}</span>
-                      </a>
-                    </span>
-                    <span className="text-muted-foreground block text-xs">
-                      {eventDateLabel(finish.startDate)}
-                      {(record || finish.playerName) && " · "}
-                      {record && <span title="wins–losses–draws">{record}</span>}
-                      {record && finish.playerName && " "}
-                      {finish.playerName && `by ${finish.playerName}`}
-                      {partners.length > 0 && `, with ${partners.join(" and ")}`}
-                    </span>
-                  </span>
-                  {finish.decklistUrl && (
-                    <a
-                      href={finish.decklistUrl}
-                      className="shrink-0 text-xs underline"
-                      rel="noreferrer nofollow"
-                      target="_blank"
-                    >
-                      Decklist
-                      <ArrowUpRightIcon
-                        aria-hidden
-                        className="ml-0.5 inline size-3.5 align-[-0.15em]"
-                      />
-                    </a>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {/* The source line (U7b): the count, the floor and the source, byte-identical, under the list. */}
-          <p className="text-muted-foreground type-meta-multiline mt-2">
-            {topFinishes.total > TOP_FINISHES_SHOWN
-              ? `The ${TOP_FINISHES_SHOWN} most recent of ${topFinishes.total} finishes`
-              : topFinishes.total === 1
-                ? "One finish"
-                : `${topFinishes.total} finishes`}{" "}
-            placing top {TOP_PLACEMENT} at {MIN_EVENT_PLAYERS}+ player events with this commander.
-            Results from{" "}
-            <a
-              href={tournamentsMeta.sourceHref}
-              className="underline"
-              rel="noreferrer"
-              target="_blank"
-            >
-              {tournamentsMeta.sourceLabel}
-            </a>
-            .
-          </p>
-          <p className="mt-2 text-sm">
-            <Link href={`/tournaments?leader=${slug}`} className="underline underline-offset-2">
-              All {topFinishes.total} {topFinishes.total === 1 ? "finish" : "finishes"} →
-            </Link>
-          </p>
-        </section>
+      {/* Top finishes (P3.5): the shelf both hubs share (top-finishes.tsx); it
+          renders nothing without rows. A partner pair names the other commander. */}
+      {tournamentsMeta && (
+        <TopFinishes
+          finishes={topFinishes.finishes}
+          total={topFinishes.total}
+          shown={TOP_FINISHES_SHOWN}
+          source={tournamentsMeta}
+          floor={{ placement: TOP_PLACEMENT, players: MIN_EVENT_PLAYERS }}
+          leaderNoun="commander"
+          thirdResult="draws"
+          partnerOf={leader.name}
+          allHref={`/tournaments?leader=${slug}`}
+        />
       )}
 
       {/* Precons ABOVE community decks (W8b, D7): official product lists

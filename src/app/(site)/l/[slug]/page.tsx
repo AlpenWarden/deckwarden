@@ -29,7 +29,7 @@
  * with no change here. The build CTA, its words and its href are
  * smoke-pinned and unchanged.
  */
-import { ArrowLeftIcon, ArrowRightIcon, ArrowUpRightIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -54,7 +54,7 @@ import { HERO_TILT_DEG } from "@/lib/motion/tilt";
 import { breadcrumbJsonLd, JsonLd } from "@/lib/seo/jsonld";
 // U7b (LATER row 107): the finishes shelf reads the shared formatters the
 // /tournaments pages and the set places use; the local mirrors are gone.
-import { eventDateLabel, ordinal } from "@/lib/tournaments/format";
+import { TopFinishes } from "@/components/tournaments/top-finishes";
 import { loadTopFinishes, TOP_FINISHES_SHOWN } from "@/lib/tournaments/queries";
 
 export const revalidate = 3600;
@@ -258,99 +258,20 @@ export default async function LeaderHubPage({ params }: PageProps<"/l/[slug]">) 
         </div>
       </div>
 
-      {/* Cold-start rule: renders only with real rows — a leader with none gets the P4.4 page. */}
-      {tournamentsMeta && topFinishes.total > 0 && (
-        <section aria-label="Top finishes" className="mt-10 max-w-2xl">
-          <h2 className="type-section">Top finishes</h2>
-          <ul className="mt-2 divide-y rounded-lg border">
-            {topFinishes.finishes.map((finish) => {
-              // draws stores the source's `ties` — OP terminology on an OP shelf.
-              const record =
-                finish.wins !== null && finish.losses !== null
-                  ? `${finish.wins}–${finish.losses}–${finish.draws ?? 0}`
-                  : null;
-              return (
-                <li
-                  key={`${finish.externalKey}-${finish.placement}`}
-                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3 py-2"
-                >
-                  <span className="min-w-0">
-                    <span className="text-sm">
-                      <span className="font-semibold tabular-nums">
-                        {ordinal(finish.placement)}
-                      </span>{" "}
-                      <span className="text-muted-foreground">of {finish.playerCount}</span> at{" "}
-                      {/* W10: the event name goes to our event page; the external
-                          source link stays on every row (attribution + smoke pin). */}
-                      <Link
-                        href={`/tournaments/${finish.tournamentId}`}
-                        className="font-medium underline-offset-2 hover:underline"
-                      >
-                        {finish.eventName}
-                      </Link>{" "}
-                      <a
-                        href={tournamentsMeta.eventUrl(finish.externalKey)}
-                        rel="noreferrer"
-                        target="_blank"
-                      >
-                        <ArrowUpRightIcon aria-hidden className="inline size-3.5 align-[-0.15em]" />
-                        <span className="sr-only">on {tournamentsMeta.sourceLabel}</span>
-                      </a>
-                    </span>
-                    <span className="text-muted-foreground block text-xs">
-                      {eventDateLabel(finish.startDate)}
-                      {(record || finish.playerName) && " · "}
-                      {record && <span title="wins–losses–ties">{record}</span>}
-                      {record && finish.playerName && " "}
-                      {finish.playerName && `by ${finish.playerName}`}
-                    </span>
-                  </span>
-                  {finish.decklistUrl && (
-                    <a
-                      href={finish.decklistUrl}
-                      className="shrink-0 text-xs underline"
-                      rel="noreferrer nofollow"
-                      target="_blank"
-                    >
-                      Decklist
-                      <ArrowUpRightIcon
-                        aria-hidden
-                        className="ml-0.5 inline size-3.5 align-[-0.15em]"
-                      />
-                    </a>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {/* The source line (U7b): the count, the floor and the source, byte-identical, under the list. */}
-          <p className="text-muted-foreground type-meta-multiline mt-2">
-            {topFinishes.total > TOP_FINISHES_SHOWN
-              ? `The ${TOP_FINISHES_SHOWN} most recent of ${topFinishes.total} finishes`
-              : topFinishes.total === 1
-                ? "One finish"
-                : `${topFinishes.total} finishes`}{" "}
-            placing top {TOP_PLACEMENT} at {MIN_EVENT_PLAYERS}+ player events with this leader.
-            Results from{" "}
-            <a
-              href={tournamentsMeta.sourceHref}
-              className="underline"
-              rel="noreferrer"
-              target="_blank"
-            >
-              {tournamentsMeta.sourceLabel}
-            </a>
-            .
-          </p>
-          <p className="mt-2 text-sm">
-            <Link
-              href={`/tournaments?game=optcg&leader=${slug}`}
-              className="underline underline-offset-2"
-            >
-              All {topFinishes.total} {topFinishes.total === 1 ? "finish" : "finishes"} →
-            </Link>
-          </p>
-        </section>
+      {/* Top finishes (P4.5): the shelf both hubs share (top-finishes.tsx). Cold-start
+          rule: it renders nothing without rows, so a leader with none gets the P4.4 page.
+          The record's third number is the source's `ties`: One Piece's word on its shelf. */}
+      {tournamentsMeta && (
+        <TopFinishes
+          finishes={topFinishes.finishes}
+          total={topFinishes.total}
+          shown={TOP_FINISHES_SHOWN}
+          source={tournamentsMeta}
+          floor={{ placement: TOP_PLACEMENT, players: MIN_EVENT_PLAYERS }}
+          leaderNoun="leader"
+          thirdResult="ties"
+          allHref={`/tournaments?game=optcg&leader=${slug}`}
+        />
       )}
 
       <p className="text-muted-foreground mt-12 text-xs">
