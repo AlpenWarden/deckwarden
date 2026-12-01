@@ -6,12 +6,21 @@
  * answered by the in-memory counters table, src/test/rate-limit-table.ts)
  * and a fake postgres.js client that models just enough of Postgres to
  * race the route against the real `restoreVersion`: committed deck_cards
- * rows, a per-transaction write set applied at commit (a DELETE sees only
- * committed rows, as under READ COMMITTED), and the deck row lock as a
- * queue that `SELECT … FOR UPDATE` waits on until the holder commits. Every
- * statement yields a macrotask, so two writers interleave statement by
- * statement. Mutation-checked: with `lockDeck` removed from the route the
- * race test commits the merged list the finding describes.
+ * rows, a per-transaction write set applied at commit (the writer's one
+ * statement reads only committed rows, as under READ COMMITTED, and its
+ * keyed difference against them is what the set holds), and the deck row
+ * lock as a queue that `SELECT … FOR UPDATE` waits on until the holder
+ * commits. Every statement yields a macrotask, so two writers interleave
+ * statement by statement. Mutation-checked: with `lockDeck` removed from the
+ * route the save writes without waiting and the lock tests fail on that.
+ * (Against the delete-and-reinsert writer the same mutation committed the
+ * merged list the finding describes; one statement leaves this fake's two
+ * writers no step to interleave between a write and its commit, so the wait
+ * itself is what the race test now holds.)
+ *
+ * The writer's statement itself is pinned in src/lib/decks/save-cards.test.ts;
+ * here it is one log line (`write`) whose place in each transaction, the
+ * save's and the restore's, is what these tests hold.
  */
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -29,7 +38,7 @@ const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}
 const OWNER_IP = "198.51.100.7";
 const STRANGER_IP = "203.0.113.9";
 
-/** A committed deck_cards row, keyed in the table by zone|cardId. */
+/** A committed deck_cards row, keyed in the table by zone|cardId; `tags` as the driver binds them. */
 interface Row {
   zone: string;
   cardId: string;
@@ -37,16 +46,21 @@ interface Row {
   printingId: string | null;
   tags: unknown;
 }
+/** A transaction's write set: the keys its statement deletes, the rows it adds or changes. */
 interface Tx {
   name: string;
   deletes: Set<string>;
   inserts: Row[];
 }
+/** The fake's one printing that exists: an alternate printing of card 2. */
+const PRINTING = { id: U(21), cardId: U(2) };
 
 const counters = createRateLimitTable();
 let table = new Map<string, Row>();
 /** Every statement and transaction event, in the order it happened. */
 let log: string[] = [];
+/** The parameters of every card-writer statement, in the order they ran. */
+let writes: unknown[][] = [];
 let txSerial = 0;
 const lock = { held: false, queue: [] as (() => void)[] };
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -177,8 +191,9 @@ function answer(sql: string, params: unknown[], tx: Tx | null, who: string): unk
     return (params.slice(0, -1) as string[]).map((id) => cardRow(id, id === U(1)));
   }
   if (sql.includes('from "card_printings"')) {
+    // Both callers ask for (id, card_identity_id) of the printings a list names.
     log.push(`${who}:printings`);
-    return [];
+    return (params as string[]).includes(PRINTING.id) ? [[PRINTING.id, PRINTING.cardId]] : [];
   }
   if (
     sql.includes(
@@ -222,29 +237,36 @@ function answer(sql: string, params: unknown[], tx: Tx | null, who: string): unk
     log.push(`${who}:live`);
     return [...table.values()].map((r) => [r.cardId, r.zone, r.qty, [], r.printingId]);
   }
-  if (sql.startsWith('delete from "deck_cards"')) {
-    log.push(`${who}:delete`);
-    // READ COMMITTED: the delete sees the committed rows of this moment.
-    for (const key of table.keys()) tx!.deletes.add(key);
-    return [];
-  }
-  if (sql.startsWith('insert into "deck_cards"')) {
-    log.push(`${who}:insert`);
-    for (let i = 0; i < params.length; i += 6) {
-      const [, zone, cardId, qty, printingId, tags] = params.slice(i, i + 6) as [
-        string,
+  if (sql.trimStart().startsWith("with submitted")) {
+    // The writer's one statement (save-cards.ts): six parameters a submitted
+    // row (the sixth its place in the list), then the deck id four times,
+    // the three denorms and the deck id.
+    log.push(`${who}:write`);
+    writes.push(params);
+    const submitted = new Map<string, Row>();
+    for (let i = 0; i < params.length - 8; i += 6) {
+      const [zone, cardId, qty, printingId, tags] = params.slice(i, i + 5) as [
         string,
         string,
         number,
         string | null,
         unknown,
       ];
-      tx!.inserts.push({ zone, cardId, qty, printingId, tags });
+      submitted.set(`${zone}|${cardId}`, { zone, cardId, qty, printingId, tags });
     }
-    return [];
-  }
-  if (sql.startsWith('update "decks" set "leader_ids"')) {
-    log.push(`${who}:denorm`);
+    // READ COMMITTED: the difference is taken against the committed rows of
+    // this moment — keys that left the list go, new and changed rows are
+    // written, a row that already says what the list says is left alone.
+    for (const key of table.keys()) if (!submitted.has(key)) tx!.deletes.add(key);
+    for (const [key, row] of submitted) {
+      const live = table.get(key);
+      const same =
+        live !== undefined &&
+        live.qty === row.qty &&
+        live.printingId === row.printingId &&
+        live.tags === row.tags;
+      if (!same) tx!.inserts.push(row);
+    }
     return [];
   }
   throw new Error(`unexpected statement: ${sql}`);
@@ -334,10 +356,14 @@ const committed = () => [...table.keys()].sort();
 beforeEach(() => {
   counters.reset();
   table = new Map([
-    ["commander|" + U(1), { zone: "commander", cardId: U(1), qty: 1, printingId: null, tags: [] }],
-    ["main|" + U(2), { zone: "main", cardId: U(2), qty: 1, printingId: null, tags: [] }],
+    [
+      "commander|" + U(1),
+      { zone: "commander", cardId: U(1), qty: 1, printingId: null, tags: "{}" },
+    ],
+    ["main|" + U(2), { zone: "main", cardId: U(2), qty: 1, printingId: null, tags: "{}" }],
   ]);
   log = [];
+  writes = [];
   txSerial = 0;
   lock.held = false;
   lock.queue = [];
@@ -378,9 +404,7 @@ describe("the limiter around the gate (M1)", () => {
       "tx1:begin",
       "tx1:lock-wait",
       "tx1:lock-held",
-      "tx1:delete",
-      "tx1:insert",
-      "tx1:denorm",
+      "tx1:write",
       "tx1:commit",
     ]);
   });
@@ -449,7 +473,7 @@ describe("the token rule (DECK-TOKENS)", () => {
       error: "invalid",
       issues: [`Card ${TREASURE} is a token, which zone "main" can't hold`],
     });
-    expect(log.some((l) => l.endsWith(":delete"))).toBe(false);
+    expect(log.some((l) => l.endsWith(":write"))).toBe(false);
   });
 
   it("a card in the tokens zone is a 400 too", async () => {
@@ -473,7 +497,7 @@ describe("the deck row lock (L7)", () => {
       "tx1:begin",
       "tx1:lock-wait",
       "tx1:lock-held",
-      "tx1:delete",
+      "tx1:write",
     ]);
   });
 
@@ -486,12 +510,136 @@ describe("the deck row lock (L7)", () => {
     expect(res.status).toBe(200);
 
     // tx1 (the restore) held the lock first; tx2 (the autosave) waited for
-    // its commit, deleted the restored list and committed its own, whole.
+    // its commit, took its difference against the restored list and
+    // committed its own, whole.
     expect(log.indexOf("tx2:lock-wait")).toBeLessThan(log.indexOf("tx1:commit"));
     expect(log.indexOf("tx2:lock-held")).toBeGreaterThan(log.indexOf("tx1:commit"));
-    expect(log.indexOf("tx2:delete")).toBeGreaterThan(log.indexOf("tx1:commit"));
+    expect(log.indexOf("tx2:write")).toBeGreaterThan(log.indexOf("tx1:commit"));
     expect(committed()).toEqual(["commander|" + U(1), "main|" + U(2), "main|" + U(4)]);
     expect(committed()).not.toContain("main|" + U(3));
+  });
+});
+
+describe("the card writer through its two callers (the 2026-11-30 design-and-architecture review's finding 6)", () => {
+  /** The submitted rows of one writer statement: six parameters a row, in the order sent. */
+  const submitted = (params: unknown[]) => {
+    const rows: unknown[][] = [];
+    for (let i = 0; i < params.length - 8; i += 6) rows.push(params.slice(i, i + 6));
+    return rows;
+  };
+
+  it("a save is one statement, and it carries the whole submitted list: quantity, chosen printing, tags", async () => {
+    const res = await put({
+      ip: OWNER_IP,
+      token: TOKEN,
+      body: {
+        cards: [
+          { cardId: U(1), zone: "commander", qty: 1 },
+          {
+            cardId: U(2),
+            zone: "main",
+            qty: 2,
+            printingId: PRINTING.id,
+            tags: ["Ramp", "Card draw"],
+          },
+          { cardId: U(4), zone: "maybeboard", qty: 1 },
+        ],
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(log.filter((l) => l.startsWith("tx1:"))).toEqual([
+      "tx1:begin",
+      "tx1:lock-wait",
+      "tx1:lock-held",
+      "tx1:write",
+      "tx1:commit",
+    ]);
+    expect(writes).toHaveLength(1);
+    // Zone, card, quantity, printing, tags, and the row's place in the list.
+    expect(submitted(writes[0])).toEqual([
+      ["commander", U(1), 1, null, "{}", 0],
+      ["main", U(2), 2, PRINTING.id, '{"Ramp","Card draw"}', 1],
+      ["maybeboard", U(4), 1, null, "{}", 2],
+    ]);
+    // The deck id four times, then leader_ids, ci_mask, updated_at and the deck id.
+    const { updatedAt } = await res.json();
+    expect(writes[0].slice(-8)).toEqual([
+      DECK,
+      DECK,
+      DECK,
+      DECK,
+      `{"${U(1)}"}`,
+      0,
+      updatedAt,
+      DECK,
+    ]);
+    expect(table.get("main|" + U(2))).toEqual({
+      zone: "main",
+      cardId: U(2),
+      qty: 2,
+      printingId: PRINTING.id,
+      tags: '{"Ramp","Card draw"}',
+    });
+    expect(committed()).toEqual(["commander|" + U(1), "main|" + U(2), "maybeboard|" + U(4)]);
+  });
+
+  it("saving the list as it stands still runs the statement: the deck row is stamped on every save", async () => {
+    const res = await put({
+      ip: OWNER_IP,
+      token: TOKEN,
+      body: {
+        cards: [
+          { cardId: U(1), zone: "commander", qty: 1 },
+          { cardId: U(2), zone: "main", qty: 1 },
+        ],
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(writes).toHaveLength(1);
+    expect(typeof (await res.json()).updatedAt).toBe("string");
+    expect(committed()).toEqual(["commander|" + U(1), "main|" + U(2)]);
+  });
+
+  it("the final card deleted: the empty list is one statement with no rows, and the list is empty", async () => {
+    const res = await put({ ip: OWNER_IP, token: TOKEN, body: { cards: [] } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ count: 0, leaderIds: [], ciMask: 0 });
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toHaveLength(8);
+    expect(writes[0][4]).toBe("{}");
+    expect(committed()).toEqual([]);
+  });
+
+  it("a restore: the lock, the safety snapshot, then the frozen list through the same one statement", async () => {
+    const format = deckFormat({ gameId: GAME_ID.mtg, formatId: 1 })!.format;
+    const restored = await restoreVersion({ id: DECK, gameId: GAME_ID.mtg }, 2, format);
+    expect(restored).toMatchObject({
+      ok: true,
+      restoredVersion: 2,
+      safetyVersion: 4,
+      count: 2,
+      leaderIds: [U(1)],
+    });
+    expect(log).toEqual([
+      "tx1:begin",
+      "tx1:lock-wait",
+      "tx1:lock-held",
+      "tx1:version",
+      "tx1:identities",
+      "tx1:live",
+      "tx1:count",
+      "tx1:bump",
+      "tx1:insert-version",
+      "tx1:write",
+      "tx1:commit",
+    ]);
+    // The frozen list as frozen: the commander, and card 3 in place of card 2.
+    expect(writes).toHaveLength(1);
+    expect(submitted(writes[0])).toEqual([
+      ["commander", U(1), 1, null, "{}", 0],
+      ["main", U(3), 1, null, "{}", 1],
+    ]);
+    expect(committed()).toEqual(["commander|" + U(1), "main|" + U(3)]);
   });
 });
 
