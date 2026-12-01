@@ -72,8 +72,8 @@ export interface CandidateFilter {
   exclude?: RecommendMeta["exclude"];
   /**
    * Column scope (W9a): restricts the pool by WHITELISTED columns, the way
-   * `exclude` goes through this builder — never string-built SQL. The
-   * autofill route derives it from the adapter's `autofill.base.scope`
+   * `exclude` goes through this builder — never string-built SQL. Autofill
+   * (autofill-service.ts) derives it from the adapter's `autofill.base.scope`
    * (curve pool `ne` Land, base pool `eq` Land). `ne` is IS DISTINCT FROM,
    * so NULL-typed cards stay in the `ne` pool (they are not Lands). Y7a: a
    * list ANDs its scopes, and `cost_value` takes an inclusive `between`

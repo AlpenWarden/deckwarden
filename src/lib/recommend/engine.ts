@@ -31,9 +31,10 @@
  * W9a split: `gatherSignals` owns candidate assembly (sources A–C through
  * the one deterministic filter), `recommendForSnapshot` adds the tournament
  * signals read + ranking, and `recommendForDeck` is the thin deck-row
- * wrapper. The autofill route calls `gatherSignals` twice (curve pool /
- * base pool via `scope`) and loads tournament signals ONCE over the union —
- * which is why the signals read is not inside `gatherSignals`.
+ * wrapper. Autofill (autofill-service.ts, behind its route) calls
+ * `gatherSignals` twice (curve pool / base pool via `scope`) and loads
+ * tournament signals ONCE over the union — which is why the signals read is
+ * not inside `gatherSignals`.
  *
  * Y6a (WAVE4 D7): rank all → goals → slice. `recommendForSnapshot` ranks
  * every candidate, checks them against the deck's goals in rank order
@@ -165,8 +166,9 @@ export interface SnapshotEntry {
 
 /**
  * A deck's recommendation-relevant state without a deck row — what W9a's
- * autofill route builds from its POST body, and what `recommendForDeck`
- * builds from the stored deck.
+ * autofill builds from the POST body its route has checked
+ * (autofill-service.ts), and what `recommendForDeck` builds from the stored
+ * deck.
  */
 export interface RecommendSnapshot {
   gameId: number;
@@ -178,11 +180,11 @@ export interface RecommendSnapshot {
 }
 
 /**
- * Knobs the autofill route turns per `gatherSignals` call; everything is a
- * plain default for the recommendations path. The CandidateFilter stays an
- * internal shape assembled HERE (snapshot + opts) so "legal / color-fit /
- * budget / not-in-deck" cannot drift between callers — W9b consumes the
- * route, never a third gather variant.
+ * Knobs Autofill (autofill-service.ts) turns per `gatherSignals` call;
+ * everything is a plain default for the recommendations path. The
+ * CandidateFilter stays an internal shape assembled HERE (snapshot + opts)
+ * so "legal / color-fit / budget / not-in-deck" cannot drift between
+ * callers — W9b consumes the route, never a third gather variant.
  */
 export interface GatherOptions {
   maxPriceUsd?: number;

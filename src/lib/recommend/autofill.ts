@@ -1,13 +1,13 @@
 /**
  * The starter-shell planner (W9a) — pure, IO-free, deterministic. Consumes
- * the adapter's AutofillMeta declaration plus score-ordered pools that the
- * route gathered through the P3.1/P3.2 rank machinery, so every ranked pick
- * arrives with its evidence already built — there is no second evidence
- * format.
+ * the adapter's AutofillMeta declaration plus score-ordered pools that its
+ * caller (autofill-service.ts, behind POST /api/decks/autofill) gathered
+ * through the P3.1/P3.2 rank machinery, so every ranked pick arrives with
+ * its evidence already built — there is no second evidence format.
  *
  * Two-phase by design: `buildShell` plans every ranked pick and reports how
  * many base slots need adapter fillers (their pip split needs the chosen
- * cards' cost texts, which the route only loads afterwards with the wire
+ * cards' cost texts, which the caller only loads afterwards with the wire
  * read it needs anyway); `finishShell` appends the resolved fillers and
  * assembles groups, notes and totals. Both phases are pure, so a later
  * client-side reroll over a returned window stays an open door (LATER).
@@ -23,7 +23,7 @@
  * before sampling and the sampler is untouched — one `rand()` per window
  * card — so with goals absent the windows, the stream and the shell are
  * exactly what they were (pinned by the fixed-seed golden). Below the
- * adapter's `lockMinTarget` the route turns the lock tier off.
+ * adapter's `lockMinTarget` the caller turns the lock tier off.
  *
  * Reach (AUTOFILL-REACH, the owner's call of 2026-11-17: "autofill should
  * build up to the target if the target is set first"): once the shell is
@@ -217,7 +217,7 @@ export interface ShellGroup {
 export interface ShellInput {
   autofill: AutofillMeta;
   curve: NonNullable<RecommendMeta["curve"]>;
-  /** deckSize.min − Σqty over countsTowardSize zones (computed by the route). */
+  /** deckSize.min − Σqty over countsTowardSize zones (computed by the caller). */
   slots: number;
   /** Kept non-leader entries (curve/base state; leaders are the slot above). */
   keep: readonly { qty: number; card: { primaryType: string | null; costValue: number | null } }[];
@@ -257,7 +257,7 @@ export interface ShellDraft {
   baseLabel: string;
   /**
    * Set when the shell was short of its target after planning
-   * (AUTOFILL-REACH); the route words it through the adapter. With a deck
+   * (AUTOFILL-REACH); the caller words it through the adapter. With a deck
    * total it is counted after the fit: the cards the build-up brought in
    * that the list still holds, and what it is short then.
    */
@@ -266,7 +266,7 @@ export interface ShellDraft {
   fit?: ShellFit;
 }
 
-/** Resolved filler picks the route hands to `finishShell`. */
+/** Resolved filler picks the caller hands to `finishShell`. */
 export interface FillerPick {
   cardId: string;
   name: string;
