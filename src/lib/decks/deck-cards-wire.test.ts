@@ -139,6 +139,15 @@ describe("fetchDeckCardsWire", () => {
     expect(sol.hasBack).toBe(true);
   });
 
+  it("the entries come back in one order under any writer: zone, name, then the printed card id", async () => {
+    answers = [[], []];
+    await fetchDeckCardsWire(DECK);
+    // Cards that share a zone and a name hold their place by the last key (docblock).
+    expect(statements[0].sql).toMatch(
+      /where "deck_cards"\."deck_id" = \$1 order by "deck_cards"\."zone" asc, "card_identities"\."name_norm" asc, "card_identities"\."external_key" asc$/,
+    );
+  });
+
   it("a chosen single-faced printing of a card whose default has a back carries no flag", async () => {
     answers = [[entry(SOL, "Sol Ring", "main", P.plain, false)], []];
     const [only] = await fetchDeckCardsWire(DECK);

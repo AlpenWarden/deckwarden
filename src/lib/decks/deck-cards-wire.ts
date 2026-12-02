@@ -13,6 +13,16 @@
  * printing has a back face (the chosen printing's flag when the entry has
  * one, the default's otherwise), after `image`; a deck with no such card
  * answers byte for byte what it did.
+ *
+ * The order is whole (2026-12-01, with the card writer of the reviewed
+ * plan's finding 6): zone, name, then the printed card id (`external_key`,
+ * unique in a game, and a deck is one game's). It ended on the name, so
+ * cards that share a zone and a name (two Monkey.D.Luffy in a One Piece
+ * deck, two Alien tokens) came back in the table's own order, which was the
+ * order last saved only because every save rewrote every row. A writer that
+ * leaves an unchanged row where it lies would let two such rows trade
+ * places after a reload; with the last key they hold one order under any
+ * writer, card-number order in One Piece.
  */
 import { and, asc, eq } from "drizzle-orm";
 
@@ -62,7 +72,7 @@ export async function fetchDeckCardsWire(deck: {
     .innerJoin(ci, eq(ci.id, dc.cardIdentityId))
     .leftJoin(cp, eq(cp.id, dc.printingId))
     .where(eq(dc.deckId, deck.id))
-    .orderBy(asc(dc.zone), asc(ci.nameNorm));
+    .orderBy(asc(dc.zone), asc(ci.nameNorm), asc(ci.externalKey));
 
   // Images for chosen printings derive directly; entries on the default
   // printing resolve it in one extra query only when needed.
