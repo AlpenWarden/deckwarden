@@ -11,9 +11,15 @@
  * one, the seat, the opponents' leaders, notes) stay folded.
  * Before the POST the editor flushes autosave, so the list the game keeps
  * is the list on screen; when that save fails, nothing is logged and the
- * dialog says so (the snapshot must equal the screen). On success the
- * editor closes the dialog and raises the toast "Logged a win · Undo" — a
- * modal would keep the toast's Undo out of reach.
+ * dialog says so (the snapshot must equal the screen). A result pressed and
+ * the dialog then closed while that save is still out logs nothing either
+ * (LATER row 572): the dialog is modal, so an edit can only land behind it
+ * once it is closed, and a game must never go out against a list that holds
+ * an edit made after the result was pressed, or that lacks one the server
+ * never took. Closing takes the pressed result with it; nothing is said,
+ * because nothing happened. On success the editor closes the dialog and
+ * raises the toast "Logged a win · Undo" — a modal would keep the toast's
+ * Undo out of reach.
  *
  * Account-only: a guest deck (this browser holds its edit key) reads the
  * sign-in sentence with `?next=` back to where it opened (`returnPath`: the
@@ -660,6 +666,22 @@ export function GamesDialog({
   const editButtons = useRef(new Map<number, HTMLButtonElement>());
   /** Where focus goes once the list shows again: the edited game's Edit button, or the heading after a delete. */
   const focusAfterEdit = useRef<number | "heading" | null>(null);
+  /**
+   * False once the dialog has closed or left the page: a log still waiting
+   * for the save is dropped then (docblock; LATER row 572).
+   */
+  const stillOpen = useRef(true);
+  useEffect(() => {
+    stillOpen.current = true;
+    return () => {
+      stillOpen.current = false;
+    };
+  }, []);
+  /** Close, and take a waiting log with it. */
+  const close = () => {
+    stillOpen.current = false;
+    onClose();
+  };
 
   useEffect(() => {
     if (!accountDeck) return;
@@ -699,7 +721,7 @@ export function GamesDialog({
 
   if (list.state === "signed-out") {
     return (
-      <SheetShell title={title} phone={phone} finalFocus={finalFocus} onClose={onClose}>
+      <SheetShell title={title} phone={phone} finalFocus={finalFocus} onClose={close}>
         <div data-slot="games-dialog" className="space-y-1 pb-1">
           <p className="text-sm">
             <Link
@@ -738,7 +760,10 @@ export function GamesDialog({
     setBusy(true);
     setError(null);
     try {
-      if (!(await onBeforeLog())) {
+      const saved = await onBeforeLog();
+      // Closed while it waited for the save: dropped (docblock).
+      if (!stillOpen.current) return;
+      if (!saved) {
         setError(JOURNAL_COPY.flushFailed);
         return;
       }
@@ -790,7 +815,7 @@ export function GamesDialog({
 
   if (editing && ready) {
     return (
-      <SheetShell title={title} phone={phone} finalFocus={finalFocus} onClose={onClose}>
+      <SheetShell title={title} phone={phone} finalFocus={finalFocus} onClose={close}>
         <div data-slot="games-dialog" className="space-y-4">
           <GameEdit
             key={editing.id}
@@ -811,7 +836,7 @@ export function GamesDialog({
   }
 
   return (
-    <SheetShell title={title} phone={phone} finalFocus={finalFocus} onClose={onClose}>
+    <SheetShell title={title} phone={phone} finalFocus={finalFocus} onClose={close}>
       <div data-slot="games-dialog" className="space-y-4">
         <section aria-labelledby={`${deckId}-log`} className="space-y-3">
           <h3 id={`${deckId}-log`} className="text-sm font-medium">

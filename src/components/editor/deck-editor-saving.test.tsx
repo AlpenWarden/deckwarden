@@ -156,6 +156,37 @@ function route(input: RequestInfo | URL, init?: RequestInit) {
       cardsDropped: 0,
     });
   }
+  if (url === "/api/decks/deck-1/games" && method === "GET") {
+    return answer(200, {
+      games: [],
+      total: 0,
+      playedSnapshots: 0,
+      playedAllowance: 100,
+      record: [],
+      lists: [],
+      names: {},
+    });
+  }
+  if (url === "/api/decks/deck-1/games" && method === "POST") {
+    return answer(201, {
+      game: {
+        id: 42,
+        version: 3,
+        playedOn: "2026-12-01",
+        podSize: 4,
+        result: "win",
+        endTurn: null,
+        tableLevel: null,
+        seat: null,
+        opponents: null,
+        notes: null,
+        createdAt: "2026-12-01T20:00:00.000Z",
+      },
+      version: 3,
+      minted: true,
+      capped: false,
+    });
+  }
   if (url.startsWith("/api/decks/deck-1/recommendations")) {
     return answer(200, { recommendations: [] });
   }
@@ -174,6 +205,7 @@ const PATCH = "PATCH /api/decks/deck-1";
 const CUT = "POST /api/decks/deck-1/versions";
 const RESTORE = "POST /api/decks/deck-1/versions/1/restore";
 const LOAD = "GET /api/decks/deck-1";
+const LOG = "POST /api/decks/deck-1/games";
 /** The quantities the newest cards PUT carried, by card. */
 const lastPut = () => {
   const [, init] = fetchMock.mock.calls
@@ -210,6 +242,7 @@ const section = (label: string) =>
   document.querySelector<HTMLElement>(`section[aria-label="${label}"]`)!;
 const deckSize = () => document.querySelector("[data-slot=deck-size]")?.textContent ?? "";
 const history = () => screen.queryByRole("dialog", { name: "Deck history" });
+const games = () => screen.queryByRole("dialog", { name: "Games" });
 
 /** Base UI menu triggers open on the pointer sequence, not a bare click. */
 function openMenu(trigger: HTMLElement) {
@@ -224,6 +257,12 @@ async function openHistory() {
   const dialog = await pollFor(history);
   await pollFor(() => (dialog.textContent?.includes("post-FNM") ? dialog : null));
   return dialog;
+}
+async function openGames() {
+  openMenu(screen.getByRole("button", { name: "More" }));
+  const menu = await pollFor(() => screen.queryByRole("menu", { name: "More" }));
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Games…" }));
+  return pollFor(games);
 }
 /** The loaded editor with one unsaved edit: a second Sol Ring, inside the debounce window. */
 async function editedDeck() {
@@ -538,6 +577,116 @@ describe("DeckEditor — History waits for the save (the reviewed plan's finding
       await pollFor(() => (count(CUT) === 1 ? true : null));
       expect(traffic().filter((t) => t === PUT || t === CUT)).toEqual([PUT, PUT, CUT]);
     });
+  });
+});
+
+// The game journal (LATER row 572). Games… flushes the editor and then reads
+// the dirty flag (Y9a). That check is sound while the dialog is open, because
+// the dialog is modal and no edit lands behind it. Its hole needed the dialog
+// CLOSED while a log waited: an edit made then could clear the flag with its
+// own queued save, and the game went out against a list it was not played
+// with. Since 2026-12-01 a log that is still waiting when its dialog closes
+// is dropped: the player took the dialog away, and nothing is logged.
+describe("DeckEditor — a result pressed, then the dialog closed, logs nothing (LATER row 572)", () => {
+  /** A result pressed over a slow save, then the dialog closed with Escape. */
+  async function pressThenClose(saves: number) {
+    const answers = Array.from({ length: saves }, () => deferred<Answer>());
+    putAnswers = answers.map((a) => a.promise);
+    await editedDeck();
+    const dialog = await openGames();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Won" }));
+    await settle();
+    // The edit's save is out and unanswered; the log waits for it.
+    expect(count(PUT)).toBe(1);
+    expect(count(LOG)).toBe(0);
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await pollFor(() => (games() === null ? true : null));
+    return answers;
+  }
+  const sent = () => traffic().filter((t) => t === PUT || t === LOG);
+
+  it("the save answers after the dialog closed: the edit is saved and no game is logged", async () => {
+    const [first] = await pressThenClose(1);
+    await act(async () => {
+      first.resolve(answer(200));
+    });
+    await settle(500);
+    expect(sent()).toEqual([PUT]);
+    expect(saveStatus()).toBe("saved");
+    expect(screen.queryByText("Logged a win")).toBeNull();
+  });
+
+  it.each([
+    { firstSave: 200, secondSave: 200 },
+    { firstSave: 200, secondSave: 500 },
+    { firstSave: 500, secondSave: 200 },
+    { firstSave: 500, secondSave: 500 },
+  ])(
+    "an edit made behind the closed dialog is never saved under a game: saves answering $firstSave then $secondSave log nothing",
+    async ({ firstSave, secondSave }) => {
+      const [first, second] = await pressThenClose(2);
+      fireEvent.click(
+        within(section("Deck list")).getByRole("button", { name: "One more Arcane Signet" }),
+      );
+      await settle(1000);
+      // The second save is queued behind the first, which is still out.
+      expect(count(PUT)).toBe(1);
+      await act(async () => {
+        first.resolve(answer(firstSave));
+      });
+      await settle();
+      expect(count(PUT)).toBe(2);
+      expect(lastPut()).toEqual({ [sol.id]: 2, [signet.id]: 2 });
+      await act(async () => {
+        second.resolve(answer(secondSave));
+      });
+      await settle(500);
+      expect(sent()).toEqual([PUT, PUT]);
+      expect(saveStatus()).toBe(secondSave === 200 ? "saved" : "error");
+    },
+  );
+
+  it("Games… opened again and the result pressed again logs one game, once the save has answered", async () => {
+    const [first] = await pressThenClose(1);
+    const dialog = await openGames();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Won" }));
+    await settle();
+    expect(count(LOG)).toBe(0);
+    await act(async () => {
+      first.resolve(answer(200));
+    });
+    await pollFor(() => (count(LOG) === 1 ? true : null));
+    await settle(500);
+    // The first press was dropped with its dialog; only the second one logged.
+    expect(sent()).toEqual([PUT, LOG]);
+  });
+
+  it("left open, the dialog waits for the save and then logs", async () => {
+    const save = deferred<Answer>();
+    putAnswers = [save.promise];
+    await editedDeck();
+    const dialog = await openGames();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Won" }));
+    await settle();
+    expect(sent()).toEqual([PUT]);
+    await act(async () => {
+      save.resolve(answer(200));
+    });
+    await pollFor(() => (count(LOG) === 1 ? true : null));
+    expect(sent()).toEqual([PUT, LOG]);
+    expect(games()).toBeNull();
+  });
+
+  it("with nothing unsaved, a log sends no save of its own", async () => {
+    stubViewport(1440);
+    render(<DeckEditor deckId="deck-1" />);
+    await act(async () => {});
+    await act(async () => {});
+    const dialog = await openGames();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Won" }));
+    await pollFor(() => (count(LOG) === 1 ? true : null));
+    expect(count(PUT)).toBe(0);
+    expect(count(PATCH)).toBe(0);
   });
 });
 

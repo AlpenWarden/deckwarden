@@ -17,7 +17,7 @@
  * games naming their opponents, and editing one — what the edit shows is
  * what it saves.
  */
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getAdapter } from "@/lib/games/registry";
@@ -208,6 +208,50 @@ describe("GamesDialog — logging", () => {
     expect(posts()).toHaveLength(0);
     expect(onLogged).not.toHaveBeenCalled();
   });
+
+  // LATER row 572: a log still waiting for the save when its dialog closes is dropped.
+  it.each([
+    { how: "taken off the page", close: "unmount" as const },
+    { how: "closed with Escape and kept on the page by its parent", close: "escape" as const },
+  ])(
+    "a result pressed, then the dialog $how while the save is out: the save answering posts no game",
+    async ({ close }) => {
+      let answerSave!: (saved: boolean) => void;
+      const onBeforeLog = vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            answerSave = resolve;
+          }),
+      );
+      const onLogged = vi.fn();
+      const onClose = vi.fn();
+      const { unmount } = render(
+        <GamesDialog
+          deckId={DECK}
+          adapter={mtg}
+          accountDeck
+          phone={false}
+          onBeforeLog={onBeforeLog}
+          onLogged={onLogged}
+          onClose={onClose}
+        />,
+      );
+      const dialog = screen.getByRole("dialog", { name: "Games" });
+      fireEvent.click(button(dialog, "Won"));
+      await waitFor(() => expect(onBeforeLog).toHaveBeenCalledTimes(1));
+      if (close === "unmount") unmount();
+      else {
+        fireEvent.keyDown(dialog, { key: "Escape" });
+        await waitFor(() => expect(onClose).toHaveBeenCalled());
+      }
+      await act(async () => {
+        answerSave(true);
+      });
+      await act(async () => {});
+      expect(posts()).toHaveLength(0);
+      expect(onLogged).not.toHaveBeenCalled();
+    },
+  );
 
   it("a refused log stays open with the route's words; the editor isn't told", async () => {
     const { dialog, onLogged } = renderDialog();
