@@ -20,6 +20,21 @@
  *     so, and pressing the action again is the retry. Before, Save version
  *     posted at once (inside the debounce window the version missed the
  *     newest edit) and Restore went out after a save that had failed.
+ *   - Around a Restore (2026-12-01, LATER row 568, the owner's three calls):
+ *     (1) once the restore is in, the EDITOR re-reads the deck first and the
+ *     dialog's own list after, and the dialog cannot be closed from the
+ *     restore being sent until the editor holds the restored list
+ *     (RESTORE_HOLD_MS at most, so a request that stalls cannot trap it).
+ *     Before, the dialog reloaded its list first and could be closed
+ *     meanwhile: the screen behind it was the list from before the restore,
+ *     marked saved, and an edit made there was replaced when the restored
+ *     list arrived. (2) Save version and Restore still waiting for the save
+ *     when the dialog closes are dropped: closing takes the pressed action
+ *     with it, as it does a logged game (games-dialog.tsx). Before, the
+ *     action ran once the save landed, after the player had taken the dialog
+ *     away. (3) is the editor's half: `onBeforeVersion` also waits for a
+ *     hidden tab's keepalive copy that is still unanswered
+ *     (use-deck-persistence.ts).
  *   - Upstream (forks only): the credit line plus "their changes since you
  *     forked" (baseline v1 -> upstream's current list) and "your changes
  *     since forking" (baseline v1 -> live list).
@@ -34,7 +49,7 @@
  * All requests carry the editor's ownership proof (claim token header when
  * this browser holds one, else the session cookie).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { DeckDiffView } from "@/components/deck/deck-diff-view";
 import { ForkCreditLine } from "@/components/deck/fork-button";
@@ -125,6 +140,13 @@ function dateLabel(iso: string): string {
   });
 }
 
+/**
+ * How long a restore holds the dialog shut at most (LATER row 568, call 1):
+ * from the restore being sent until the editor holds the restored list. A
+ * restore or a re-read that never answers lets go after this.
+ */
+export const RESTORE_HOLD_MS = 10_000;
+
 export function HistoryDialog({
   deckId,
   format,
@@ -164,6 +186,25 @@ export function HistoryDialog({
     names: Record<string, string>;
   } | null>(null);
   const [upstream, setUpstream] = useState<UpstreamResponse | null>(null);
+  /**
+   * False once the dialog has closed or left the page: an action still
+   * waiting for the save is dropped then (docblock, call 2).
+   */
+  const stillOpen = useRef(true);
+  /** True while a restore holds the dialog shut (docblock, call 1). */
+  const held = useRef(false);
+  useEffect(() => {
+    stillOpen.current = true;
+    return () => {
+      stillOpen.current = false;
+    };
+  }, []);
+  /** Close, unless a restore holds the dialog; and take a waiting action along. */
+  const close = () => {
+    if (held.current) return;
+    stillOpen.current = false;
+    onClose();
+  };
 
   const liveNames = useCallback(
     (extra: Record<string, string>): Record<string, string> => {
@@ -227,7 +268,10 @@ export function HistoryDialog({
 
   const saveVersion = () =>
     run(async () => {
-      if (!(await onBeforeVersion())) throw new Error(NOT_SAVED.save);
+      const screenSaved = await onBeforeVersion();
+      // Closed while it waited for the save: dropped (docblock, call 2).
+      if (!stillOpen.current) return;
+      if (!screenSaved) throw new Error(NOT_SAVED.save);
       const res = await fetch(`/api/decks/${deckId}/versions`, {
         method: "POST",
         headers: authHeaders(deckId),
@@ -269,38 +313,62 @@ export function HistoryDialog({
       ) {
         return;
       }
-      if (!(await onBeforeVersion())) throw new Error(NOT_SAVED.restore);
-      const res = await fetch(`/api/decks/${deckId}/versions/${v.version}/restore`, {
-        method: "POST",
-        headers: authHeaders(deckId),
-      });
-      if (res.status === 409 || res.status === 422) {
-        const json = (await res.json()) as { error: string };
-        throw new Error(json.error);
+      const screenSaved = await onBeforeVersion();
+      // Closed while it waited for the save: dropped (docblock, call 2).
+      if (!stillOpen.current) return;
+      if (!screenSaved) throw new Error(NOT_SAVED.restore);
+      // From here the server's list changes: hold the dialog until the
+      // editor behind it holds that list too (docblock, call 1).
+      held.current = true;
+      const release = setTimeout(() => {
+        held.current = false;
+      }, RESTORE_HOLD_MS);
+      let reloadFailed: unknown = null;
+      try {
+        const res = await fetch(`/api/decks/${deckId}/versions/${v.version}/restore`, {
+          method: "POST",
+          headers: authHeaders(deckId),
+        });
+        if (res.status === 409 || res.status === 422) {
+          const json = (await res.json()) as { error: string };
+          throw new Error(json.error);
+        }
+        if (!res.ok) throw new Error(`Couldn't restore (${res.status}).`);
+        const outcome = (await res.json()) as RestoreOutcome;
+        const notes: string[] = [
+          `Restored version ${outcome.restoredVersion}; the previous list is version ${outcome.safetyVersion}.`,
+        ];
+        if (outcome.printingsReset > 0) {
+          notes.push(
+            outcome.printingsReset === 1
+              ? "1 chosen printing no longer exists and fell back to the default printing."
+              : `${outcome.printingsReset} chosen printings no longer exist and fell back to the default printing.`,
+          );
+        }
+        if (outcome.cardsDropped > 0) {
+          notes.push(
+            outcome.cardsDropped === 1
+              ? "1 card no longer exists in the card database and could not be restored."
+              : `${outcome.cardsDropped} cards no longer exist in the card database and could not be restored.`,
+          );
+        }
+        setStatus(notes.join(" "));
+        setCompare(null);
+        // The editor first: the screen behind the dialog is the restored list
+        // before anything else is asked for.
+        try {
+          await onRestored(outcome);
+        } catch (err) {
+          reloadFailed = err;
+        }
+      } finally {
+        clearTimeout(release);
+        held.current = false;
       }
-      if (!res.ok) throw new Error(`Couldn't restore (${res.status}).`);
-      const outcome = (await res.json()) as RestoreOutcome;
-      const notes: string[] = [
-        `Restored version ${outcome.restoredVersion}; the previous list is version ${outcome.safetyVersion}.`,
-      ];
-      if (outcome.printingsReset > 0) {
-        notes.push(
-          outcome.printingsReset === 1
-            ? "1 chosen printing no longer exists and fell back to the default printing."
-            : `${outcome.printingsReset} chosen printings no longer exist and fell back to the default printing.`,
-        );
-      }
-      if (outcome.cardsDropped > 0) {
-        notes.push(
-          outcome.cardsDropped === 1
-            ? "1 card no longer exists in the card database and could not be restored."
-            : `${outcome.cardsDropped} cards no longer exist in the card database and could not be restored.`,
-        );
-      }
-      setStatus(notes.join(" "));
-      setCompare(null);
+      // Then the dialog's own list (the safety version is new in it), also
+      // when the editor's re-read failed; that failure is said after.
       await refresh();
-      await onRestored(outcome);
+      if (reloadFailed) throw reloadFailed;
     });
 
   const deleteVersion = (v: VersionSummary) =>
@@ -335,7 +403,7 @@ export function HistoryDialog({
       : null;
 
   return (
-    <Modal label="Deck history" onClose={onClose} wide>
+    <Modal label="Deck history" onClose={close} wide>
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {

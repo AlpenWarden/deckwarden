@@ -258,6 +258,23 @@ export function useDeckPersistence({
     [saveSource],
   );
 
+  // Wait for the keepalive copies still in flight. Bounded, and waited out
+  // once: a copy whose answer never comes can't wedge the autosave, or hold
+  // a version action for longer than KEEPALIVE_WAIT_MS.
+  const keepaliveAnswered = useCallback(async () => {
+    const pending = keepaliveRef.current;
+    if (!pending) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      pending,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, KEEPALIVE_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (keepaliveRef.current === pending) keepaliveRef.current = null;
+  }, []);
+
   const save = useCallback(async () => {
     // A blank draft mints nothing: the row is for the first flush that has
     // something to say. useAutosave settles back to "saved", so the slot
@@ -266,20 +283,8 @@ export function useDeckPersistence({
     const deckId = await ensureDeck();
     // A keepalive copy still in flight (a hidden tab, LATER row 163) answers
     // first: a newer list never races an older copy to the server, and a
-    // copy that failed leaves its diff for this save. Bounded, and waited
-    // out once: a copy whose answer never comes can't wedge the autosave.
-    const pending = keepaliveRef.current;
-    if (pending) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([
-        pending,
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, KEEPALIVE_WAIT_MS);
-        }),
-      ]);
-      clearTimeout(timer);
-      if (keepaliveRef.current === pending) keepaliveRef.current = null;
-    }
+    // copy that failed leaves its diff for this save.
+    await keepaliveAnswered();
     // FIRST-LIST: the save that first sends a full list sets the baseline to
     // it; its PATCH follows the list's PUT below.
     const stamped = firstListStamp(
@@ -317,6 +322,7 @@ export function useDeckPersistence({
   }, [
     isBlankDraft,
     ensureDeck,
+    keepaliveAnswered,
     saveSource,
     onBaseline,
     baselineRef,
@@ -426,7 +432,16 @@ export function useDeckPersistence({
   // it waits, and answers false when the newest one failed: the dialog then
   // sends nothing and says so. An edit that lands while it waits also reads
   // as false; the next press goes through.
-  const saveScreenFirst = whenSettled;
+  //
+  // 2026-12-01 (LATER row 568, call 3): it also waits for a hidden tab's
+  // keepalive copy that is still unanswered, as a save does. With nothing
+  // unsaved no save ran to wait for it, so a copy that stalled could land
+  // AFTER a restore and put the older list back until the next save, or a
+  // version could be cut from a list the copy had not reached yet.
+  const saveScreenFirst = useCallback(async () => {
+    await keepaliveAnswered();
+    return whenSettled();
+  }, [keepaliveAnswered, whenSettled]);
 
   // The game journal's own check since Y9a, as it was at `5af814c`: one
   // flush, then the dirty flag. It does not wait for a save queued while it

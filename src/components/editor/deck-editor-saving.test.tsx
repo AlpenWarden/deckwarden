@@ -105,29 +105,38 @@ let serverList = SAVED;
 /** The answer to each cards PUT and each meta PATCH, in call order; past the end, 200. */
 let putAnswers: (Answer | Promise<Answer>)[] = [];
 let patchAnswers: (Answer | Promise<Answer>)[] = [];
+/** Gates for the deck's GET, in call order: a GET with a gate answers once it opens, with the list the server holds THEN. */
+let loadGates: Promise<void>[] = [];
 function route(input: RequestInfo | URL, init?: RequestInit) {
   const url = String(input);
   const method = init?.method ?? "GET";
   if (url === "/api/decks/deck-1" && method === "GET") {
-    return answer(200, {
-      deck: {
-        id: "deck-1",
-        publicId: "abcdefgh1234",
-        game: "mtg",
-        format: "commander",
-        name: "Saved",
-        description: null,
-        notes: null,
-        visibility: "unlisted",
-        isOwner: true,
-        forkedFrom: null,
-        leaderIds: [],
-      },
-      cards: serverList,
-      owned: [],
-      hasCollection: false,
-    });
+    const gate = loadGates.shift();
+    return gate ? gate.then(deckAnswer) : deckAnswer();
   }
+  return routeRest(url, method);
+}
+function deckAnswer() {
+  return answer(200, {
+    deck: {
+      id: "deck-1",
+      publicId: "abcdefgh1234",
+      game: "mtg",
+      format: "commander",
+      name: "Saved",
+      description: null,
+      notes: null,
+      visibility: "unlisted",
+      isOwner: true,
+      forkedFrom: null,
+      leaderIds: [],
+    },
+    cards: serverList,
+    owned: [],
+    hasCollection: false,
+  });
+}
+function routeRest(url: string, method: string) {
   if (url === "/api/decks/deck-1/cards" && method === "PUT") {
     return putAnswers.shift() ?? answer(200);
   }
@@ -205,6 +214,7 @@ const PATCH = "PATCH /api/decks/deck-1";
 const CUT = "POST /api/decks/deck-1/versions";
 const RESTORE = "POST /api/decks/deck-1/versions/1/restore";
 const LOAD = "GET /api/decks/deck-1";
+const VERSIONS = "GET /api/decks/deck-1/versions";
 const LOG = "POST /api/decks/deck-1/games";
 /** The quantities the newest cards PUT carried, by card. */
 const lastPut = () => {
@@ -286,6 +296,7 @@ beforeEach(() => {
   serverList = SAVED;
   putAnswers = [];
   patchAnswers = [];
+  loadGates = [];
   fetchMock.mockReset();
   fetchMock.mockImplementation(route);
   vi.stubGlobal("fetch", fetchMock);
@@ -474,109 +485,206 @@ describe("DeckEditor — History waits for the save (the reviewed plan's finding
     expect(saveStatus()).toBe("saved");
   });
 
-  // The independent review of the branch (2026-11-30): the wait was "flush,
-  // then read the dirty flag", and a save QUEUED while it waited cleared the
-  // flag. The dialog is modal, so the edit behind it takes one Escape: the
-  // action a player confirmed keeps waiting after the dialog closes.
-  describe("a newer save queued while the action waits", () => {
-    /** Restore confirmed over a slow save, the dialog closed, another edit made, its debounce run out. */
-    async function restoreThenEditBehindIt() {
-      const first = deferred<Answer>();
-      const second = deferred<Answer>();
-      putAnswers = [first.promise, second.promise];
+  // LATER row 568, call 2 (the owner's choice a, 2026-12-01). The dialog is
+  // modal, so an edit behind a waiting action takes one Escape, and until
+  // 2026-12-01 the action a player had confirmed kept waiting after the
+  // dialog closed and then ran: the list changed, or a version was cut,
+  // after they had taken the dialog away. An action still waiting for the
+  // save when its dialog closes is dropped now, as a logged game is.
+  describe("the dialog closed while an action waits for the save: the action is dropped", () => {
+    /** An action pressed over a slow save, then the dialog closed with Escape. */
+    async function pressThenClose(press: (dialog: HTMLElement) => void, saves: number) {
+      const answers = Array.from({ length: saves }, () => deferred<Answer>());
+      putAnswers = answers.map((a) => a.promise);
       await editedDeck();
       const dialog = await openHistory();
-      pressRestore(dialog);
+      press(dialog);
       await settle();
-      expect(window.confirm).toHaveBeenCalledTimes(1);
+      // The edit's save is out and unanswered; the action waits for it.
       expect(count(PUT)).toBe(1);
-      expect(count(RESTORE)).toBe(0);
-
+      expect(count(RESTORE) + count(CUT)).toBe(0);
       fireEvent.keyDown(dialog, { key: "Escape" });
       await pollFor(() => (history() === null ? true : null));
-      fireEvent.click(
-        within(section("Deck list")).getByRole("button", { name: "One more Arcane Signet" }),
-      );
-      await settle(1000);
-      // The second save is queued behind the first, which is still out.
-      expect(count(PUT)).toBe(1);
-      expect(saveStatus()).toBe("saving");
-      return { first, second };
+      return answers;
     }
-    const sent = () => traffic().filter((t) => t === PUT || t === RESTORE || t === LOAD);
+    const sent = () =>
+      traffic().filter((t) => t === PUT || t === RESTORE || t === CUT || t === LOAD);
+
+    it("Restore: the save answers after the dialog closed; the edit is saved and nothing is restored", async () => {
+      const [first] = await pressThenClose(pressRestore, 1);
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        first.resolve(answer(200));
+      });
+      await settle(500);
+      expect(sent()).toEqual([LOAD, PUT]);
+      expect(deckSize()).toContain("3 / 100");
+      expect(saveStatus()).toBe("saved");
+    });
+
+    it("Save version: the save answers after the dialog closed, and no version is cut", async () => {
+      const [first] = await pressThenClose(pressSaveVersion, 1);
+      await act(async () => {
+        first.resolve(answer(200));
+      });
+      await settle(500);
+      expect(sent()).toEqual([LOAD, PUT]);
+      expect(saveStatus()).toBe("saved");
+    });
 
     it.each([
-      { firstSave: 200, label: "answers" },
-      { firstSave: 500, label: "fails" },
+      { firstSave: 200, secondSave: 200 },
+      { firstSave: 200, secondSave: 500 },
+      { firstSave: 500, secondSave: 200 },
+      { firstSave: 500, secondSave: 500 },
     ])(
-      "Restore: when the first save $label, nothing is restored until the newer save has answered too",
-      async ({ firstSave }) => {
-        const { first, second } = await restoreThenEditBehindIt();
+      "Restore: an edit made behind the closed dialog is never restored over: saves answering $firstSave then $secondSave restore nothing",
+      async ({ firstSave, secondSave }) => {
+        const [first, second] = await pressThenClose(pressRestore, 2);
+        fireEvent.click(
+          within(section("Deck list")).getByRole("button", { name: "One more Arcane Signet" }),
+        );
+        await settle(1000);
+        // The second save is queued behind the first, which is still out.
+        expect(count(PUT)).toBe(1);
         await act(async () => {
           first.resolve(answer(firstSave));
         });
         await settle();
-        // The newer save is out with everything on screen; the restore has not gone over it.
         expect(count(PUT)).toBe(2);
         expect(lastPut()).toEqual({ [sol.id]: 2, [signet.id]: 2 });
-        expect(count(RESTORE)).toBe(0);
-
         await act(async () => {
-          second.resolve(answer(200));
+          second.resolve(answer(secondSave));
         });
-        await pollFor(() => (count(RESTORE) === 1 ? true : null));
-        await pollFor(() => (deckSize().includes("1 / 100") ? true : null));
-        // Saved whole, then the restore, then the editor's re-hydrate: the safety version holds both edits.
-        expect(sent()).toEqual([LOAD, PUT, PUT, RESTORE, LOAD]);
-        expect(saveStatus()).toBe("saved");
+        await settle(500);
+        expect(sent()).toEqual([LOAD, PUT, PUT]);
+        // The list on screen is the player's, both edits in it.
+        expect(deckSize()).toContain("4 / 100");
+        expect(saveStatus()).toBe(secondSave === 200 ? "saved" : "error");
       },
     );
 
-    it("Restore: when the newer save fails as well, nothing is restored and the slot says Save failed", async () => {
-      const { first, second } = await restoreThenEditBehindIt();
-      await act(async () => {
-        first.resolve(answer(500));
-      });
-      await settle();
-      expect(count(RESTORE)).toBe(0);
-      await act(async () => {
-        second.resolve(answer(500));
-      });
-      await settle(500);
-      expect(count(RESTORE)).toBe(0);
-      expect(sent()).toEqual([LOAD, PUT, PUT]);
-      expect(saveStatus()).toBe("error");
-      // The list on screen is the player's, both edits in it.
-      expect(deckSize()).toContain("4 / 100");
-    });
-
-    it("Save version: a first save that fails with a newer one queued cuts nothing until the newer one answers", async () => {
-      const first = deferred<Answer>();
-      const second = deferred<Answer>();
-      putAnswers = [first.promise, second.promise];
+    it("left open, the same wait ends in the restore", async () => {
+      const save = deferred<Answer>();
+      putAnswers = [save.promise];
       await editedDeck();
       const dialog = await openHistory();
-      pressSaveVersion(dialog);
+      pressRestore(dialog);
       await settle();
-      expect(count(PUT)).toBe(1);
-      fireEvent.keyDown(dialog, { key: "Escape" });
-      await pollFor(() => (history() === null ? true : null));
-      fireEvent.click(
-        within(section("Deck list")).getByRole("button", { name: "One more Arcane Signet" }),
-      );
-      await settle(1000);
+      expect(sent()).toEqual([LOAD, PUT]);
       await act(async () => {
-        first.resolve(answer(500));
+        save.resolve(answer(200));
       });
-      await settle();
-      expect(count(PUT)).toBe(2);
-      expect(count(CUT)).toBe(0);
-      await act(async () => {
-        second.resolve(answer(200));
-      });
-      await pollFor(() => (count(CUT) === 1 ? true : null));
-      expect(traffic().filter((t) => t === PUT || t === CUT)).toEqual([PUT, PUT, CUT]);
+      await says(dialog, "Restored version 1; the previous list is version 3.");
+      await pollFor(() => (deckSize().includes("1 / 100") ? true : null));
+      expect(sent()).toEqual([LOAD, PUT, RESTORE, LOAD]);
     });
+  });
+});
+
+// LATER row 568, call 1 (the owner's choices a and b together, 2026-12-01).
+// The dialog said "Restored" at once and reloaded its own list before it
+// asked the editor to re-read the deck, so for a moment the screen behind it
+// was the list from before the restore, marked saved. Escape closed the
+// dialog in that moment, and an edit made there was replaced when the
+// restored list arrived. Now the editor re-reads first, and the dialog
+// cannot be closed from the restore being sent until the editor holds the
+// restored list, ten seconds at most.
+describe("DeckEditor — after a Restore the editor reloads first, and the dialog stays until it has (LATER row 568, call 1)", () => {
+  const sent = () => traffic().filter((t) => t === RESTORE || t === LOAD || t === VERSIONS);
+  async function restoreOverAGatedReload() {
+    stubViewport(1440);
+    render(<DeckEditor deckId="deck-1" />);
+    await act(async () => {});
+    await act(async () => {});
+    const dialog = await openHistory();
+    const reload = deferred<void>();
+    loadGates = [reload.promise];
+    pressRestore(dialog);
+    await pollFor(() => (count(LOAD) === 2 ? true : null));
+    return { dialog, reload };
+  }
+
+  it("the restore is in and the editor's reload is out: the dialog has not asked for its list again, and Escape does not close it", async () => {
+    const { dialog, reload } = await restoreOverAGatedReload();
+    expect(sent()).toEqual([LOAD, VERSIONS, RESTORE, LOAD]);
+    // The screen behind the dialog is still the list from before the restore.
+    expect(deckSize()).toContain("2 / 100");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await settle();
+    expect(history()).not.toBeNull();
+
+    await act(async () => {
+      reload.resolve();
+    });
+    await pollFor(() => (deckSize().includes("1 / 100") ? true : null));
+    await pollFor(() => (count(VERSIONS) === 2 ? true : null));
+    expect(sent()).toEqual([LOAD, VERSIONS, RESTORE, LOAD, VERSIONS]);
+    expect(dialog.textContent).toContain("Restored version 1; the previous list is version 3.");
+    // The editor holds the restored list: the dialog closes as it always did.
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await pollFor(() => (history() === null ? true : null));
+  });
+
+  it("a reload that never answers lets the dialog go after ten seconds", async () => {
+    const { dialog } = await restoreOverAGatedReload();
+    await settle(9000);
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await settle();
+    expect(history()).not.toBeNull();
+    await settle(1200);
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await pollFor(() => (history() === null ? true : null));
+  });
+});
+
+// LATER row 568, call 3 (the owner's choice a, 2026-12-01). A tab going
+// hidden sends its unsaved fields as keepalive copies. The next save waits
+// for them; a version action with nothing unsaved did not, so a copy that
+// stalled could land AFTER a restore and put the older list back until the
+// next save. Both version actions now wait for a copy still unanswered, ten
+// seconds at most, as a save does.
+describe("DeckEditor — a version action waits for a background copy still unanswered (LATER row 568, call 3)", () => {
+  /** An edit saved by its own PUT while a hidden tab's copy of it is still out, then Restore pressed. */
+  async function restoreWithACopyOut() {
+    const save = deferred<Answer>();
+    const copy = deferred<Answer>();
+    putAnswers = [save.promise, copy.promise];
+    await editedDeck();
+    await settle(1000);
+    expect(count(PUT)).toBe(1);
+    // The tab goes away with the save unanswered: its list goes again, as a keepalive copy.
+    window.dispatchEvent(new Event("pagehide"));
+    expect(count(PUT)).toBe(2);
+    await act(async () => {
+      save.resolve(answer(200));
+    });
+    await settle();
+    expect(saveStatus()).toBe("saved");
+    const dialog = await openHistory();
+    pressRestore(dialog);
+    await settle();
+    return { dialog, copy };
+  }
+
+  it("Restore waits for the copy, then restores", async () => {
+    const { dialog, copy } = await restoreWithACopyOut();
+    // Nothing is unsaved, and still nothing is restored: the copy could land after it.
+    expect(count(RESTORE)).toBe(0);
+    await act(async () => {
+      copy.resolve(answer(200));
+    });
+    await says(dialog, "Restored version 1; the previous list is version 3.");
+    expect(traffic().filter((t) => t === PUT || t === RESTORE)).toEqual([PUT, PUT, RESTORE]);
+  });
+
+  it("a copy that never answers is waited for ten seconds, and no longer", async () => {
+    const { dialog } = await restoreWithACopyOut();
+    await settle(9000);
+    expect(count(RESTORE)).toBe(0);
+    await settle(1200);
+    await says(dialog, "Restored version 1; the previous list is version 3.");
+    expect(count(RESTORE)).toBe(1);
   });
 });
 

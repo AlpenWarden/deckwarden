@@ -13,7 +13,7 @@
  * and when it answers false (the editor's save failed) sends nothing, keeps
  * the dialog and the note, says so, and goes through on the next press.
  */
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EditorEntry } from "@/lib/decks/editor-state";
@@ -380,6 +380,164 @@ describe("HistoryDialog — Compare, Restore, Delete", () => {
       "A logged game was played with this list, so it stays while the game does.",
     );
     expect(rows(dialog)).toHaveLength(1);
+  });
+});
+
+describe("HistoryDialog — around a Restore (LATER row 568)", () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  }
+  const RESTORE_URL = `POST /api/decks/${DECK}/versions/1/restore`;
+  const restored = () =>
+    reply(200, {
+      restoredVersion: 1,
+      safetyVersion: 2,
+      count: 100,
+      printingsReset: 0,
+      cardsDropped: 0,
+    });
+  function renderWith(props: {
+    onBeforeVersion?: () => Promise<boolean>;
+    onRestored?: () => Promise<void>;
+  }) {
+    setVersions([version(1, "saved", null)]);
+    const onClose = vi.fn();
+    const view = render(
+      <HistoryDialog
+        deckId={DECK}
+        format={COMMANDER}
+        entries={LIVE}
+        cards={new Map()}
+        forkedFrom={null}
+        onBeforeVersion={props.onBeforeVersion ?? (async () => true)}
+        onRestored={props.onRestored ?? (async () => {})}
+        onClose={onClose}
+      />,
+    );
+    return { dialog: screen.getByRole("dialog", { name: "Deck history" }), onClose, ...view };
+  }
+  const posts = () => calls().filter((c) => c.startsWith("POST"));
+
+  // Call 2: an action still waiting for the save when its dialog closes is dropped.
+  it.each([
+    { action: "Save version", how: "closed with Escape" },
+    { action: "Save version", how: "taken off the page" },
+    { action: "Restore", how: "closed with Escape" },
+    { action: "Restore", how: "taken off the page" },
+  ])(
+    "$action pressed, then the dialog $how while the save is out: the save answering sends nothing",
+    async ({ action, how }) => {
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      routes[RESTORE_URL] = restored;
+      routes[`POST /api/decks/${DECK}/versions`] = () => reply(201, { version: 2, cardCount: 100 });
+      const save = deferred<boolean>();
+      const onBeforeVersion = vi.fn(() => save.promise);
+      const onRestored = vi.fn(async () => {});
+      const { dialog, onClose, unmount } = renderWith({ onBeforeVersion, onRestored });
+      await loaded(dialog, "Version 1");
+      fireEvent.click(within(dialog).getByRole("button", { name: action }));
+      await waitFor(() => expect(onBeforeVersion).toHaveBeenCalledTimes(1));
+      if (how === "taken off the page") unmount();
+      else {
+        fireEvent.keyDown(dialog, { key: "Escape" });
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      }
+      await act(async () => {
+        save.resolve(true);
+      });
+      await act(async () => {});
+      expect(posts()).toEqual([]);
+      expect(onRestored).not.toHaveBeenCalled();
+    },
+  );
+
+  // Call 1a: the editor first, the dialog's own list after.
+  it("after the restore the editor is re-hydrated before the dialog reloads its own list", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const order: string[] = [];
+    routes[RESTORE_URL] = () => {
+      order.push("restore");
+      return restored();
+    };
+    const { dialog } = renderWith({
+      onRestored: async () => {
+        order.push("editor");
+      },
+    });
+    await loaded(dialog, "Version 1");
+    routes[`GET /api/decks/${DECK}/versions`] = () => {
+      order.push("versions");
+      return reply(200, versionsBody);
+    };
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(order).toContain("versions"));
+    expect(order).toEqual(["restore", "editor", "versions"]);
+  });
+
+  // Call 1b: the dialog stays from the restore being sent until the editor holds the list.
+  it("from the restore being sent until the editor has the list, Escape does not close the dialog; then it does", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const post = deferred<ReturnType<typeof reply>>();
+    routes[RESTORE_URL] = () => post.promise as never;
+    const reload = deferred<void>();
+    const onRestored = vi.fn(() => reload.promise);
+    const { dialog, onClose } = renderWith({ onRestored });
+    await loaded(dialog, "Version 1");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(posts()).toEqual([RESTORE_URL]));
+    // The restore is out and unanswered.
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await act(async () => {});
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      post.resolve(restored());
+    });
+    await waitFor(() => expect(onRestored).toHaveBeenCalledTimes(1));
+    // Restored on the server; the editor is still re-reading the deck.
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await act(async () => {});
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      reload.resolve();
+    });
+    await waitFor(() =>
+      expect(calls().filter((c) => c === `GET /api/decks/${DECK}/versions`)).toHaveLength(2),
+    );
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("a restore the route refuses lets the dialog close at once", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    routes[RESTORE_URL] = () => reply(422, { error: "That version no longer makes a valid list." });
+    const { dialog, onClose } = renderWith({});
+    await loaded(dialog, "Version 1");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+    await loaded(dialog, "That version no longer makes a valid list.");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("a re-hydrate that fails is said, the dialog's list is still reloaded, and the dialog closes", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    routes[RESTORE_URL] = restored;
+    const { dialog, onClose } = renderWith({
+      onRestored: async () => {
+        throw new Error("Couldn't load this deck (500).");
+      },
+    });
+    await loaded(dialog, "Version 1");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+    await loaded(dialog, "Couldn't load this deck (500).");
+    expect(calls().filter((c) => c === `GET /api/decks/${DECK}/versions`)).toHaveLength(2);
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });
 
