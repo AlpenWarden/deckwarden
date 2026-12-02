@@ -42,9 +42,10 @@
  * scope it falls back to the default order). A scoped request is one
  * statement (two with `format`); when it finds nothing, ONE more asks the
  * sets table why, so an unknown, digital-only or unreleased code answers an
- * honest empty result with a warning. Without a set the SQL, the rows and
- * the bytes are what they were — the default order, the row shape and the
- * One Piece id pass included (pinned by route.test.ts).
+ * honest empty result with a warning. Without a set the rows and the bytes
+ * are what they were — the row shape and the One Piece id pass included
+ * (pinned by route.test.ts; the statement's own shape is the two paragraphs
+ * on DESIGN-ARCH finding 7, below).
  *
  * Tokens (DECK-TOKENS): rows are deck cards — never a token-catalog object
  * (`attrs.is_token`, src/lib/cards/tokens.ts), or quick-add's Enter would
@@ -66,12 +67,29 @@
  *
  * A unique last key (DESIGN-ARCH finding 7): every ORDER BY ends on a key
  * that is unique in a game, so cards that share a name hold one place. Two
- * identical requests answer the same, and "Show more" neither repeats a card
- * nor skips one (without it a page could cut through tied rows: a One Piece
- * walk on the development branch showed 18 cards twice and 18 never). `best`
- * and the id pass end on the printed card id (`external_key`) already, and a
- * token request on the id; every other order gets `external_key` after the
- * name, so One Piece namesakes read in card-number order.
+ * identical requests answer the same, and the /cards grid's "Load more"
+ * neither repeats a card nor skips one (without it a page could cut through
+ * tied rows: a One Piece walk on the development branch showed 18 cards
+ * twice and 18 never). `best` and the id pass end on the printed card id
+ * (`external_key`) already, and a token request on the id; every other
+ * order gets `external_key` after the name, so One Piece namesakes read in
+ * card-number order.
+ *
+ * Ids first (DESIGN-ARCH finding 7): the statement sorts and counts narrow
+ * rows, the card's id (and, with a set, its in-set printing's id) under the
+ * request's own WHERE, ORDER BY, LIMIT and OFFSET with the exact window
+ * total, and only then reads the twelve card columns and the printing for
+ * the rows of that page, in the page's order. It was one flat select that
+ * carried every column of every match through the count and the sort.
+ * Still one statement, the same rows in the same order and the same total;
+ * the unique last key above is what makes "the same order" a fixed thing.
+ * The page's rows are then sorted again by the same ORDER BY (sixty rows,
+ * not every match), so the answer's order is the statement's own word and
+ * never a habit of how a subquery happens to be scanned. Only `number`
+ * names a printing: the in-set one inside the page, and outside it the same
+ * row, joined by its id. The page's two computed columns are read by their
+ * qualified names, so a table that one day grows a `total` or a
+ * `printing_id` cannot make the statement ambiguous.
  *
  * Bounds and a limiter (S4, SECURITY-AUDIT-report.md M6): the translator
  * refuses a filter value past SEARCH_VALUE_MAX_CHARS or a multiselect past
@@ -83,7 +101,7 @@
  * query string is a CDN miss, so without it a walk of unique URLs reached
  * Neon with nothing in the way.
  */
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
@@ -196,16 +214,26 @@ export async function GET(request: NextRequest) {
     price: sql`${ci.cheapestUsd} ${dirSql} NULLS LAST`,
     pop: sql`${ci.popularity} ${dirSql} NULLS LAST`,
     ...(bestQuery ? { best: sql.join(nameMatchOrder(bestQuery, namesakes), sql`, `) } : {}),
-    ...(inSet
-      ? { number: sql.join(collectorNumberOrder(inSet.collectorNumber, inSet.id), sql`, `) }
-      : {}),
   };
-  const orderBy = idPrefix !== null ? sql`${ci.externalKey} ASC` : ORDERS[orderKey];
   // `best` already ends on a unique key with the namesakes inside it.
   const tieBreak = tokens && orderKey !== "best" ? [...namesakes, ci.id] : [];
   // The unique last key (docblock). A token request ends on the id above;
   // `best` and the id pass end on the printed card id themselves.
   const lastKey = tokens || idPrefix !== null || orderKey === "best" ? [] : [ci.externalKey];
+  // The request's whole ORDER BY. It is written twice (docblock, "Ids
+  // first"): over every match to cut the page, and over the page's rows.
+  // `number` is the one order that names a printing, so the caller says
+  // which: the in-set one inside the page, the joined one outside it.
+  const orderOver = (printing: { collectorNumber: SQLWrapper; id: SQLWrapper }) => [
+    idPrefix !== null
+      ? sql`${ci.externalKey} ASC`
+      : orderKey === "number"
+        ? sql.join(collectorNumberOrder(printing.collectorNumber, printing.id), sql`, `)
+        : ORDERS[orderKey],
+    ci.nameNorm,
+    ...tieBreak,
+    ...lastKey,
+  ];
 
   // The card's columns, in the wire's key order — shared by both branches.
   const cardFields = {
@@ -224,7 +252,7 @@ export async function GET(request: NextRequest) {
     // them to adapter display (pips, subtitle) — and P1.4 validate — as-is.
     attrs: ci.attrs,
   };
-  const total = sql<number>`count(*) over()::int`;
+  const total = sql<number>`count(*) over()::int`.as("total");
   const where = and(
     eq(ci.gameId, GAME_ID[game]),
     eq(ci.isRemoved, false),
@@ -233,35 +261,57 @@ export async function GET(request: NextRequest) {
   );
 
   const db = getDb();
-  const rows = inSet
-    ? await db
+  // Ids first (docblock). The page's ids, sorted and counted as narrow rows
+  // under the request's own where, order, limit and offset, with the exact
+  // total; a scoped request carries the in-set printing's id as well, since
+  // `sort=number` orders by that printing and the page reads it by its key.
+  const page = inSet
+    ? db
         .select({
-          ...cardFields,
-          printingId: inSet.id,
-          imageOverride: inSet.imageOverride,
-          hasBack: inSet.hasBack,
+          id: ci.id,
+          printingId: sql<string | null>`${inSet.id}`.as("printing_id"),
           total,
         })
         .from(ci)
         .leftJoin(inSet, eq(inSet.cardIdentityId, ci.id))
         .where(where)
-        .orderBy(orderBy, ci.nameNorm, ...tieBreak, ...lastKey)
+        .orderBy(...orderOver(inSet))
         .limit(limit)
         .offset(offset)
-    : await db
+        .as("page")
+    : db
         .select({
-          ...cardFields,
-          printingId: cp.id,
-          imageOverride: cp.imageOverride,
-          hasBack: cp.hasBack,
+          id: ci.id,
+          printingId: sql<string | null>`null::uuid`.as("printing_id"),
           total,
         })
         .from(ci)
-        .leftJoin(cp, and(eq(cp.cardIdentityId, ci.id), eq(cp.isDefault, true)))
         .where(where)
-        .orderBy(orderBy, ci.nameNorm, ...tieBreak, ...lastKey)
+        .orderBy(...orderOver(cp))
         .limit(limit)
-        .offset(offset);
+        .offset(offset)
+        .as("page");
+  // A computed column of the page, by its qualified name (docblock).
+  const pageColumn = <T>(name: string) => sql<T>`${sql.identifier("page")}.${sql.identifier(name)}`;
+  // Then the card's columns and its printing (the in-set one by its id, or
+  // the default one) for that page alone, sorted by the same order again.
+  const rows = await db
+    .select({
+      ...cardFields,
+      printingId: cp.id,
+      imageOverride: cp.imageOverride,
+      hasBack: cp.hasBack,
+      total: pageColumn<number>("total"),
+    })
+    .from(page)
+    .innerJoin(ci, eq(ci.id, page.id))
+    .leftJoin(
+      cp,
+      inSet
+        ? eq(cp.id, pageColumn<string | null>("printing_id"))
+        : and(eq(cp.cardIdentityId, ci.id), eq(cp.isDefault, true)),
+    )
+    .orderBy(...orderOver(cp));
 
   // X4a: an empty scoped answer says why when the code is the reason.
   if (scope && rows.length === 0) {

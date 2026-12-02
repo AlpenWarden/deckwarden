@@ -2,17 +2,27 @@
 /**
  * GET /api/cards/search (X4a's pins): the statements it sends and the body it
  * answers, through the REAL drizzle builders over a fake postgres.js client
- * (X2's pattern). Without `set` the SQL is pinned VERBATIM as it was before
- * X4a (captured from 69636a4's route) and the rows carry no `printingId` —
- * with the byte comparison of live responses, this is the "without a set,
- * nothing changes" contract. With a set: the in-set printing's derived
- * table, the translator's EXISTS, `sort=number`, `printingId` on the wire,
- * and the one extra statement that words an empty answer's warning.
+ * (X2's pattern). Without `set` the statement is pinned VERBATIM and the rows
+ * carry no `printingId`. With a set: the in-set printing's derived table, the
+ * translator's EXISTS, `sort=number`, `printingId` on the wire, and the one
+ * extra statement that words an empty answer's warning.
  *
- * CARD-FLIP-EDITOR moved the verbatim pins by one column: every statement
- * also reads the joined printing's `has_back`, after `image_override`, and a
- * row whose printing has a back carries `hasBack: true` after `image`. A row
- * without one has the keys it had (the list below is unchanged).
+ * What the verbatim pins have been. Until X4a, 69636a4's flat statement.
+ * CARD-FLIP-EDITOR added one column: every statement also reads the joined
+ * printing's `has_back`, after `image_override`, and a row whose printing has
+ * a back carries `hasBack: true` after `image`; a row without one has the
+ * keys it had. DESIGN-ARCH finding 7 (2026-12-01) changed the statement's
+ * shape, so nothing here is 69636a4's text any more: every ORDER BY ends on a
+ * key that is unique in a game (the printed card id after the name, where the
+ * order did not end on one already), and the statement pages ids first. An
+ * inner select sorts and counts narrow rows under the request's WHERE, ORDER
+ * BY, LIMIT and OFFSET; the outer one reads the card's columns and its
+ * printing for that page alone and sorts those rows by the same ORDER BY
+ * again. The WHERE and the order are the ones each request had, and the wire
+ * is what it was: the same sixteen columns in the same order, so `row()` is
+ * unchanged. These tests pin the SQL's text; that the rows and bytes equal
+ * the flat statement's is the benchmark's proof against a real database
+ * (REDESIGN.md, "Three open calls of the 2026-11-30 review, built").
  */
 import { drizzle } from "drizzle-orm/postgres-js";
 import { NextRequest, NextResponse } from "next/server";
@@ -58,14 +68,35 @@ const { GET } = await import("./route");
 
 const SELECT_CARD = `select "card_identities"."id", "card_identities"."name", "card_identities"."external_key", "card_identities"."primary_type", "card_identities"."cost_value", "card_identities"."colors_mask", "card_identities"."ci_mask", "card_identities"."cheapest_usd", "card_identities"."popularity", "card_identities"."is_leader_candidate", "card_identities"."is_preview", "card_identities"."attrs"`;
 
+/** The outer select: the page's rows with the card's columns, one printing and the page's total. */
+const PAGE_HEAD = `${SELECT_CARD}, "card_printings"."id", "card_printings"."image_override", "card_printings"."has_back", "page"."total" from (`;
+/** The inner select without a set: its select list is the id alone, no printing joined, the exact window total. */
+const PAGE_IDS = `select "id", null::uuid as "printing_id", count(*) over()::int as "total" from "card_identities"`;
+/** Closing the page, then the default printing for its rows (`n` is the `is_default` parameter) and the outer ORDER BY's start. */
+const defaultPrinting = (n: number) =>
+  `) "page" inner join "card_identities" on "card_identities"."id" = "page"."id" left join "card_printings" on ("card_printings"."card_identity_id" = "card_identities"."id" and "card_printings"."is_default" = $${n}) order by `;
 /**
- * /cards' first request before X4a — 69636a4's statement, verbatim, plus
- * `has_back` (CARD-FLIP-EDITOR) and the unique last key (DESIGN-ARCH finding 7).
+ * One statement without a set: the page of ids under `where` and `order`
+ * (`limitParam` is the limit's parameter, an offset the next one), then the
+ * page's rows sorted by `order` again.
  */
-const CARDS_FIRST_PAGE = `${SELECT_CARD}, "card_printings"."id", "card_printings"."image_override", "card_printings"."has_back", count(*) over()::int from "card_identities" left join "card_printings" on ("card_printings"."card_identity_id" = "card_identities"."id" and "card_printings"."is_default" = $1) where ("card_identities"."game_id" = $2 and "card_identities"."is_removed" = $3 and NOT ("card_identities"."attrs" @> $4::jsonb)) order by "card_identities"."popularity" ASC NULLS LAST, "card_identities"."name_norm", "card_identities"."external_key" limit $5`;
+const unscoped = (where: string, order: string, limitParam: number, offset = false) =>
+  `${PAGE_HEAD}${PAGE_IDS} where (${where}) order by ${order} limit $${limitParam}${offset ? ` offset $${limitParam + 1}` : ""}${defaultPrinting(limitParam + (offset ? 2 : 1))}${order}`;
 
-/** The editor's One Piece id pass (`OP01-02`) before X4a, verbatim, plus `has_back` (CARD-FLIP-EDITOR). */
-const OP_ID_PASS = `${SELECT_CARD}, "card_printings"."id", "card_printings"."image_override", "card_printings"."has_back", count(*) over()::int from "card_identities" left join "card_printings" on ("card_printings"."card_identity_id" = "card_identities"."id" and "card_printings"."is_default" = $1) where ("card_identities"."game_id" = $2 and "card_identities"."is_removed" = $3 and NOT ("card_identities"."attrs" @> $4::jsonb) and "card_identities"."external_key" LIKE $5) order by "card_identities"."external_key" ASC, "card_identities"."name_norm" limit $6`;
+/** A game's deck cards: never removed, never a token. */
+const CARDS_WHERE = `"card_identities"."game_id" = $1 and "card_identities"."is_removed" = $2 and NOT ("card_identities"."attrs" @> $3::jsonb)`;
+/** The default order with no name typed: popularity, the name, the printed card id. */
+const POP_ORDER = `"card_identities"."popularity" ASC NULLS LAST, "card_identities"."name_norm", "card_identities"."external_key"`;
+
+/** /cards' first request: 69636a4's WHERE and order with the unique last key, ids first (DESIGN-ARCH finding 7). */
+const CARDS_FIRST_PAGE = unscoped(CARDS_WHERE, POP_ORDER, 4);
+
+/** The editor's One Piece id pass (`OP01-02`): its WHERE and order as before X4a, ids first. */
+const OP_ID_PASS = unscoped(
+  `${CARDS_WHERE} and "card_identities"."external_key" LIKE $4`,
+  `"card_identities"."external_key" ASC, "card_identities"."name_norm"`,
+  5,
+);
 
 /** The token search's namesake order (DECK-TOKENS): P/T, then colors. */
 const TOKEN_NAMESAKES = `("card_identities"."attrs"->>'power_num')::int ASC NULLS LAST, ("card_identities"."attrs"->>'toughness_num')::int ASC NULLS LAST, "card_identities"."colors_mask" ASC`;
@@ -159,26 +190,24 @@ describe("GET /api/cards/search — the limiter and the bounds (S4, M6)", () => 
   });
 });
 
-describe("GET /api/cards/search — without a set, what it was", () => {
-  it("/cards' first request: the same statement, the same params, one statement", async () => {
+describe("GET /api/cards/search — without a set", () => {
+  it("/cards' first request: one statement, pinned verbatim with its params", async () => {
     await get("game=mtg&limit=60");
     expect(statements).toHaveLength(1);
     expect(statements[0].sql).toBe(CARDS_FIRST_PAGE);
-    expect(statements[0].params).toEqual([true, 1, false, TOKEN_DOC, 60]);
+    expect(statements[0].params).toEqual([1, false, TOKEN_DOC, 60, true]);
   });
 
   it("never a token (DECK-TOKENS); tokens=1 asks for the catalog instead, ties broken by P/T, colors and id", async () => {
     await get("game=mtg&limit=12&tokens=1");
     expect(statements[0].sql).toBe(
-      CARDS_FIRST_PAGE.replace(
-        'NOT ("card_identities"."attrs" @> $4::jsonb)',
-        '"card_identities"."attrs" @> $4::jsonb',
-      ).replace(
-        '"card_identities"."name_norm", "card_identities"."external_key" limit $5',
-        `"card_identities"."name_norm", ${TOKEN_NAMESAKES}, "card_identities"."id" limit $5`,
+      unscoped(
+        CARDS_WHERE.replace("NOT (", "").replace("::jsonb)", "::jsonb"),
+        `"card_identities"."popularity" ASC NULLS LAST, "card_identities"."name_norm", ${TOKEN_NAMESAKES}, "card_identities"."id"`,
+        4,
       ),
     );
-    expect(statements[0].params).toEqual([true, 1, false, TOKEN_DOC, 12]);
+    expect(statements[0].params).toEqual([1, false, TOKEN_DOC, 12, true]);
     const bad = await get("game=mtg&tokens=yes");
     expect(bad.res.status).toBe(400);
   });
@@ -199,7 +228,7 @@ describe("GET /api/cards/search — without a set, what it was", () => {
     await get("game=optcg&format=standard&name=OP01-02&limit=20");
     await get("game=optcg&format=standard&name=OP01-02&limit=20&set=op01");
     expect(statements.map((s) => s.sql)).toEqual([OP_ID_PASS, OP_ID_PASS]);
-    expect(statements[1].params).toEqual([true, 2, false, TOKEN_DOC, "OP01-02%", 20]);
+    expect(statements[1].params).toEqual([2, false, TOKEN_DOC, "OP01-02%", 20, true]);
   });
 
   it("the rows carry no printingId; the image is the default printing's", async () => {
@@ -268,12 +297,45 @@ describe("GET /api/cards/search — without a set, what it was", () => {
     );
   });
 
+  it("ids first: one statement whose inner select lists the id alone, with the offset inside it; the page's rows are sorted by the same order again (DESIGN-ARCH finding 7)", async () => {
+    await get("game=mtg&limit=60&offset=120&sort=name&dir=desc");
+    expect(statements).toHaveLength(1);
+    const [s] = statements;
+    const order = `"card_identities"."name_norm" DESC, "card_identities"."name_norm", "card_identities"."external_key"`;
+    // The page: the request's own where, order, limit and offset, and the exact total.
+    expect(s.sql).toContain(
+      `from (${PAGE_IDS} where (${CARDS_WHERE}) order by ${order} limit $4 offset $5) "page"`,
+    );
+    // The answer's order is the statement's own: the same ORDER BY over the page's rows.
+    expect(s.sql.endsWith(`"card_printings"."is_default" = $6) order by ${order}`)).toBe(true);
+    expect(s.sql).toBe(unscoped(CARDS_WHERE, order, 4, true));
+    expect(s.params).toEqual([1, false, TOKEN_DOC, 60, 120, true]);
+    // No order is left to how a subquery is scanned.
+    expect(s.sql).not.toContain("row_number");
+    // The page's computed columns are named where they are made (`as "…"`) and
+    // read as `"page"."…"`, never by a bare name another table could grow.
+    expect(s.sql.match(/(?<!as |"page"\.)"(?:total|printing_id)"/g)).toBeNull();
+    expect(s.sql.match(/"page"\."total"/g)).toHaveLength(1);
+  });
+
+  it("a ranked order binds its parameters twice, once for the page and once for the page's rows", async () => {
+    await get("game=mtg&name=sol&limit=20");
+    const [s] = statements;
+    const rank =
+      /order by similarity\("card_identities"\."name_norm", \$\d+\) DESC, "card_identities"\."name_norm", "card_identities"\."external_key"/g;
+    expect(s.sql.match(rank)).toHaveLength(2);
+    expect(s.params).toEqual([1, false, TOKEN_DOC, "%sol%", "sol", "sol", 20, true, "sol"]);
+  });
+
   it("every order ends on a key that is unique in a game (DESIGN-ARCH finding 7)", async () => {
     // The search statement is the request's first (an empty scoped answer sends one more).
     const tail = async (query: string) => {
       statements = [];
       await get(query);
-      return statements[0].sql.match(/order by (.*) limit \$\d+(?: offset \$\d+)?$/)![1];
+      // The page's own ORDER BY: the last one before the page's limit.
+      return statements[0].sql.match(
+        /^.*order by (.*) limit \$\d+(?: offset \$\d+)?\) "page" inner join/,
+      )![1];
     };
     const NAME = `"card_identities"."name_norm"`;
     const KEY = `"card_identities"."external_key"`;
@@ -317,13 +379,18 @@ describe("GET /api/cards/search — a set scope", () => {
     const [s] = statements;
     expect(s.sql).toContain(`left join (select distinct on ("in_set_printing"."card_identity_id")`);
     expect(s.sql).toContain(`) "in_set" on "in_set"."card_identity_id" = "card_identities"."id"`);
+    // Ids first: the page carries the in-set printing's id, and its row is read by that key.
     expect(s.sql).toContain(
-      `"in_set"."id", "in_set"."image_override", "in_set"."has_back", count(*) over()::int`,
+      `(select "card_identities"."id", "in_set"."id" as "printing_id", count(*) over()::int as "total" from "card_identities" left join (`,
+    );
+    // Outside the page the same order reads the same printing, joined by its id.
+    expect(s.sql).toMatch(
+      /\) "page" inner join "card_identities" on "card_identities"\."id" = "page"\."id" left join "card_printings" on "card_printings"\."id" = "page"\."printing_id" order by \(substring\("card_printings"\."collector_number" from '\^\[0-9\]\+'\)\)::numeric ASC NULLS LAST, "card_printings"\."collector_number" ASC, "card_printings"\."id" ASC, "card_identities"\."name_norm", "card_identities"\."external_key"$/,
     );
     expect(s.sql).toContain(`exists (select 1 from "card_printings" "set_printing"`);
     expect(s.sql).not.toContain(`"card_printings"."is_default"`);
     expect(s.sql).toMatch(
-      /order by \(substring\("in_set"\."collector_number" from '\^\[0-9\]\+'\)\)::numeric ASC NULLS LAST, "in_set"\."collector_number" ASC, "in_set"\."id" ASC, "card_identities"\."name_norm", "card_identities"\."external_key" limit \$\d+$/,
+      /order by \(substring\("in_set"\."collector_number" from '\^\[0-9\]\+'\)\)::numeric ASC NULLS LAST, "in_set"\."collector_number" ASC, "in_set"\."id" ASC, "card_identities"\."name_norm", "card_identities"\."external_key" limit \$\d+\) "page" inner join/,
     );
     // Every value bound; the code lowercased on both sides of the join.
     expect(s.params.filter((p) => p === "blb")).toHaveLength(2);
@@ -357,7 +424,7 @@ describe("GET /api/cards/search — a set scope", () => {
     await get("game=mtg&limit=12&set=emn&sort=pop");
     expect(statements[0].sql).toContain(`"in_set"."id"`);
     expect(statements[0].sql).toMatch(
-      /order by "card_identities"\."popularity" ASC NULLS LAST, "card_identities"\."name_norm", "card_identities"\."external_key" limit \$\d+$/,
+      /order by "card_identities"\."popularity" ASC NULLS LAST, "card_identities"\."name_norm", "card_identities"\."external_key" limit \$\d+\) "page" inner join/,
     );
     expect(statements[0].params.at(-1)).toBe(12);
   });
@@ -396,7 +463,7 @@ describe("GET /api/cards/search — a set scope", () => {
     const { body } = await get("game=mtg&limit=60&set=bl%25b");
     expect(statements).toHaveLength(1);
     expect(statements[0].sql).toContain(
-      `"card_identities"."is_removed" = $3 and NOT ("card_identities"."attrs" @> $4::jsonb) and false)`,
+      `"card_identities"."is_removed" = $2 and NOT ("card_identities"."attrs" @> $3::jsonb) and false)`,
     );
     expect(statements[0].sql).not.toContain("in_set");
     expect(body.warnings).toEqual([`set: "bl%b" is not a set code`]);
