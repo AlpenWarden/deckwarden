@@ -226,7 +226,7 @@ describe("theme tokens ↔ globals.css", () => {
       expect(media, slot).toContain(slot);
     }
     // The save slot left the exception on 2026-12-01 (the reviewed plan's
-    // design idea 4): the * rule ends its one transition at once.
+    // design idea 4): the * rule ends its two animations at once.
     expect(media).not.toContain("save-slot");
     for (const decl of [
       "transition-property: opacity !important;",
