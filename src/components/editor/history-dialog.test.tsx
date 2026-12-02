@@ -539,6 +539,38 @@ describe("HistoryDialog — around a Restore (LATER row 568)", () => {
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
+
+  // The independent review of 4a57159: with both reloads failing, the list's
+  // sentence was the one shown, and nothing said the editor behind the dialog
+  // still held the list from before the restore.
+  it("a re-hydrate that fails is said even when the dialog's own reload fails as well", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    routes[RESTORE_URL] = restored;
+    const { dialog, onClose } = renderWith({
+      onRestored: async () => {
+        throw new Error("Couldn't load this deck (500).");
+      },
+    });
+    await loaded(dialog, "Version 1");
+    routes[`GET /api/decks/${DECK}/versions`] = () => reply(503, {});
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+    await loaded(dialog, "Couldn't load this deck (500).");
+    expect(dialog.textContent).not.toContain("Couldn't load versions (503).");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("the dialog's own reload failing after a good re-hydrate is said in its words", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    routes[RESTORE_URL] = restored;
+    const onRestored = vi.fn(async () => {});
+    const { dialog } = renderWith({ onRestored });
+    await loaded(dialog, "Version 1");
+    routes[`GET /api/decks/${DECK}/versions`] = () => reply(503, {});
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+    await loaded(dialog, "Couldn't load versions (503).");
+    expect(onRestored).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("HistoryDialog — a fork's upstream", () => {

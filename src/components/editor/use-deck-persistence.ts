@@ -438,9 +438,16 @@ export function useDeckPersistence({
   // unsaved no save ran to wait for it, so a copy that stalled could land
   // AFTER a restore and put the older list back until the next save, or a
   // version could be cut from a list the copy had not reached yet.
+  // The two waits take turns until neither has anything left: a tab that
+  // goes away while this waits on the save sends its copy THEN, and the
+  // save answering must not let the action out over it (the independent
+  // review of 4a57159). Each further turn needs the tab to hide again.
   const saveScreenFirst = useCallback(async () => {
-    await keepaliveAnswered();
-    return whenSettled();
+    for (;;) {
+      await keepaliveAnswered();
+      if (!(await whenSettled())) return false;
+      if (keepaliveRef.current === null) return true;
+    }
   }, [keepaliveAnswered, whenSettled]);
 
   // The game journal's own check since Y9a, as it was at `5af814c`: one

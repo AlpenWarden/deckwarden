@@ -678,6 +678,36 @@ describe("DeckEditor — a version action waits for a background copy still unan
     expect(traffic().filter((t) => t === PUT || t === RESTORE)).toEqual([PUT, PUT, RESTORE]);
   });
 
+  // The independent review of 4a57159: the wait ran once, before the save's
+  // own. A tab that goes away while the action waits on that save sends its
+  // copy then, and the save answering let the restore out with the copy
+  // unanswered.
+  it("a copy sent while the action waits for its own save is waited for too", async () => {
+    const save = deferred<Answer>();
+    const copy = deferred<Answer>();
+    putAnswers = [save.promise, copy.promise];
+    await editedDeck();
+    const dialog = await openHistory();
+    pressRestore(dialog);
+    await settle();
+    // The action waits on the edit's save, which is out.
+    expect(count(PUT)).toBe(1);
+    // The tab goes away meanwhile: the list goes again, as a keepalive copy.
+    window.dispatchEvent(new Event("pagehide"));
+    expect(count(PUT)).toBe(2);
+    await act(async () => {
+      save.resolve(answer(200));
+    });
+    await settle();
+    // The save has answered and the copy has not: nothing is restored yet.
+    expect(count(RESTORE)).toBe(0);
+    await act(async () => {
+      copy.resolve(answer(200));
+    });
+    await says(dialog, "Restored version 1; the previous list is version 3.");
+    expect(traffic().filter((t) => t === PUT || t === RESTORE)).toEqual([PUT, PUT, RESTORE]);
+  });
+
   it("a copy that never answers is waited for ten seconds, and no longer", async () => {
     const { dialog } = await restoreWithACopyOut();
     await settle(9000);

@@ -25,6 +25,9 @@
  *     dialog's own list after, and the dialog cannot be closed from the
  *     restore being sent until the editor holds the restored list
  *     (RESTORE_HOLD_MS at most, so a request that stalls cannot trap it).
+ *     The hold is the dialog's alone: it closes the way an edit was made
+ *     in that moment, Escape, and not an edit that reaches the editor
+ *     from elsewhere (LATER.md).
  *     Before, the dialog reloaded its list first and could be closed
  *     meanwhile: the screen behind it was the list from before the restore,
  *     marked saved, and an edit made there was replaced when the restored
@@ -323,7 +326,7 @@ export function HistoryDialog({
       const release = setTimeout(() => {
         held.current = false;
       }, RESTORE_HOLD_MS);
-      let reloadFailed: unknown = null;
+      let reload: { failed: unknown } | null = null;
       try {
         const res = await fetch(`/api/decks/${deckId}/versions/${v.version}/restore`, {
           method: "POST",
@@ -359,16 +362,22 @@ export function HistoryDialog({
         try {
           await onRestored(outcome);
         } catch (err) {
-          reloadFailed = err;
+          reload = { failed: err };
         }
       } finally {
         clearTimeout(release);
         held.current = false;
       }
       // Then the dialog's own list (the safety version is new in it), also
-      // when the editor's re-read failed; that failure is said after.
-      await refresh();
-      if (reloadFailed) throw reloadFailed;
+      // when the editor's re-read failed. That failure is the one to say,
+      // whatever the list's reload does: the screen behind the dialog is
+      // not the restored list.
+      try {
+        await refresh();
+      } catch (err) {
+        if (!reload) throw err;
+      }
+      if (reload) throw reload.failed;
     });
 
   const deleteVersion = (v: VersionSummary) =>
