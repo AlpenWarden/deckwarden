@@ -810,7 +810,11 @@ describe("DeckListPane — the empty deck's two prompts as one group (the review
     expect(leader.closest("section")!.nextElementSibling).toBe(list);
   });
 
-  it("a card in the list and no leader: the leader's box stands alone, whole, with Browse still the primary", () => {
+  // LATER row 574 (the owner's choice A, 2026-12-01): below md the summary row
+  // carries "Add cards", and a deck with cards and no leader showed it filled
+  // beside the filled Browse link. The rule is the empty deck's now: while
+  // the zone offers its Browse link, that link is the one primary.
+  it("a card in the list and no leader: the leader's box stands alone, whole, and Browse is the ONE primary; the summary's Add cards is the outline", () => {
     const sol = toEditorCard({ ...card({ name: "Sol Ring" }), id: "sol", image: null });
     const { container } = draft({
       entries: [{ cardId: "sol", zone: "main", qty: 1, tags: [] }],
@@ -820,7 +824,50 @@ describe("DeckListPane — the empty deck's two prompts as one group (the review
     expect(leader.className).not.toContain("rounded-b-none");
     expect(leader.className).not.toContain("border-b-0");
     expect(screen.queryByText("No cards yet")).toBeNull();
-    expect(primaries(container)).toContain("Browse commanders");
+    expect(primaries(container)).toEqual(["Browse commanders"]);
+    const add = screen.getByRole("button", { name: "Add cards" });
+    expect(add.className).toContain(OUTLINE);
+    expect(add.className).not.toContain(PRIMARY);
+    // Still the phone's own door into Search, at its 44 px: only its weight changed.
+    expect(add.className).toContain("md:hidden");
+    expect(add.className).toContain("pointer-coarse:min-h-11");
+  });
+
+  it("One Piece the same: a card listed and no leader, Browse leaders is the one primary", () => {
+    const format = optcg.formats[0];
+    const nami = toEditorCard({ ...card({ name: "Nami" }), id: "nami", image: null });
+    const { container } = draft({
+      adapter: optcg,
+      format,
+      doors: startDoors(optcg, format),
+      entries: [{ cardId: "nami", zone: "main", qty: 1, tags: [] }],
+      cards: new Map([["nami", nami]]),
+    });
+    expect(primaries(container)).toEqual(["Browse leaders"]);
+    expect(screen.getByRole("button", { name: "Add cards" }).className).toContain(OUTLINE);
+  });
+
+  it("a leader set and a card listed: the summary's Add cards is the phone's primary again, and the only one", () => {
+    const sol = toEditorCard({ ...card({ name: "Sol Ring" }), id: "sol", image: null });
+    const { container } = draft({
+      entries: [...entries, { cardId: "sol", zone: "main", qty: 1, tags: [] }],
+      cards: new Map([...cards, ["sol", sol]]),
+    });
+    expect(screen.queryByText("No commander yet")).toBeNull();
+    expect(primaries(container)).toEqual(["Add cards"]);
+  });
+
+  it("a card listed and nothing to browse with (a seed on its way, or no Search by name callback): Add cards stays the primary", () => {
+    const sol = toEditorCard({ ...card({ name: "Sol Ring" }), id: "sol", image: null });
+    const listed = {
+      entries: [{ cardId: "sol", zone: "main", qty: 1, tags: [] }],
+      cards: new Map([["sol", sol]]),
+    };
+    const seeding = draft({ ...listed, seeding: true, doors: [] });
+    expect(primaries(seeding.container)).toEqual(["Add cards"]);
+    seeding.unmount();
+    const noBrowse = draft({ ...listed, onChooseLeader: undefined });
+    expect(primaries(noBrowse.container)).toEqual(["Add cards"]);
   });
 
   it("a leader set: no group. The list's box is its own again, and Add cards leads where no Autofill door does", () => {

@@ -92,6 +92,13 @@
  * first. Every action is still there, in the same tab order, and none is
  * required: the search box keeps its focus and its keys.
  *
+ * 2026-12-01 (LATER row 574, the owner's choice A): the same rule once the
+ * deck holds a card. Below md the summary row carries "Add cards", and a
+ * deck with cards and no leader showed it filled beside the filled Browse
+ * link. While the zone offers its Browse link that link leads there too,
+ * and the summary's "Add cards" is the outline, still the phone's 44 px
+ * door into Search; with a leader set it is the primary again.
+ *
  * PRECON-OWNED: `precon` puts "Do you own this precon?" (precon-line.tsx)
  * directly after the leader zone, the owner's alone. It arrives with the
  * list: in a saved deck's first paint, and in a precon draft's seed, where
@@ -449,7 +456,13 @@ export function DeckListPane({
           <h2 className="text-sm font-semibold max-md:sr-only">Deck</h2>
           {/* The empty state carries its own (Y2a: a phone shows one). */}
           {onAddCards && listed && (
-            <Button size="sm" className="pointer-coarse:min-h-11 md:hidden" onClick={onAddCards}>
+            <Button
+              size="sm"
+              // One primary (docblock, 2026-12-01): the Browse link leads while it is offered.
+              variant={browseLeads ? "outline" : "default"}
+              className="pointer-coarse:min-h-11 md:hidden"
+              onClick={onAddCards}
+            >
               <PlusIcon aria-hidden />
               Add cards
             </Button>
