@@ -27,6 +27,8 @@ vi.mock("next/link", async (importOriginal) => ({
   useLinkStatus: () => ({ pending: false }),
 }));
 
+import { NAME_RAW_MAX } from "@/lib/search/name-key";
+
 import CommandersPage from "./page";
 
 type Query = Record<string, string | string[] | undefined>;
@@ -378,6 +380,36 @@ describe("/commanders — the empty states", () => {
     expect(screen.getByRole("link", { name: "Clear filter" }).getAttribute("href")).toBe(
       "/commanders?colors=ub&match=including",
     );
+  });
+});
+
+describe("/commanders — the name box's cap (LATER row 365)", () => {
+  it("reads the first NAME_RAW_MAX characters of ?q= and nothing after: the loader, the box and every link get the cut value", async () => {
+    const kept = `sol${" ".repeat(NAME_RAW_MAX - 3)}`;
+    const tail = "zzzz-never-read";
+    const html = renderToString(
+      await page({ colors: "b", q: `${kept}${tail}${"x".repeat(16_000)}` }),
+    );
+    expect(mocks.loadLeaderIndex).toHaveBeenCalledWith({
+      ciMask: 4,
+      ciMatch: "exactly",
+      page: 1,
+      q: kept,
+    });
+    expect(html).not.toContain(tail);
+    // The echo is bounded: the page with a 16 KB query is no bigger than with one at the cap.
+    const atCap = renderToString(await page({ colors: "b", q: kept }));
+    expect(html.length).toBe(atCap.length);
+  });
+
+  it("a value inside the cap is read whole, as before", async () => {
+    await renderPage({ q: "Atraxa, Praetors' Voice" });
+    expect(mocks.loadLeaderIndex).toHaveBeenCalledWith({
+      ciMask: null,
+      ciMatch: "exactly",
+      page: 1,
+      q: "Atraxa, Praetors' Voice",
+    });
   });
 });
 

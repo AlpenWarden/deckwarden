@@ -99,6 +99,7 @@ jobs:
       # job goes red, but the safety steps below still run (see !cancelled()).
       - name: Ingest Topdeck tournament results (after the card jobs — commanders resolve via name_norm)
         timeout-minutes: 15
+        if: ${{ !cancelled() }}
         run: pnpm ingest:topdeck
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

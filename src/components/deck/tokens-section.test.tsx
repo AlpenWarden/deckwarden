@@ -162,7 +162,8 @@ function pane(over: Partial<React.ComponentProps<typeof DeckListPane>> = {}) {
   );
   return { onAddTokens, onHideToken, onShowTokens, onSetQty, onPreview };
 }
-const trigger = () => screen.getByRole("button", { name: /^Tokens/ });
+// The name is the label, a space, the count (LATER row 545); the text is the two spans as drawn.
+const trigger = () => screen.getByRole("button", { name: /^Tokens \d+$/ });
 const section = () => document.querySelector<HTMLElement>("[data-slot=tokens-section]")!;
 
 describe("the Tokens section in the editor (DECK-TOKENS)", () => {
@@ -171,6 +172,7 @@ describe("the Tokens section in the editor (DECK-TOKENS)", () => {
     expect(trigger().getAttribute("aria-expanded")).toBe("false");
     // One Spirit row + Treasure (from two cards, counted once), Soldier, the emblem.
     expect(trigger().textContent).toBe("Tokens4");
+    expect(screen.getByRole("button", { name: "Tokens 4" })).toBe(trigger());
     expect(within(section()).queryByText("Spirit")).toBeNull();
     await new Promise((r) => setTimeout(r, 300));
     expect(fetchMock).not.toHaveBeenCalled();

@@ -157,6 +157,24 @@ describe("translateSearch", () => {
     expect(over.conditions).toEqual([]);
   });
 
+  it("bounds (LATER row 365): the length is the value's as given, so padding does not get a long value past the limit", () => {
+    // 200 letters and one space trimmed to 200 and passed; it is 201 characters.
+    const padded = translateSearch(fields, { name: `${"b".repeat(200)} ` });
+    expect(padded.refused).toEqual(["name: 201 characters, the limit is 200"]);
+    expect(padded.conditions).toEqual([]);
+    // 16,000 spaces trimmed to nothing and were skipped; they are refused unread.
+    const spaces = translateSearch(fields, { name: " ".repeat(16_000) });
+    expect(spaces.refused).toEqual(["name: 16000 characters, the limit is 200"]);
+    expect(spaces.conditions).toEqual([]);
+    // Inside the limit nothing changed: spaces around a value are trimmed, and blank is no filter.
+    const trimmed = translateSearch(fields, { name: "  sol ring  " });
+    expect(trimmed.refused).toBeUndefined();
+    expect(trimmed.conditions).toHaveLength(1);
+    const blank = translateSearch(fields, { name: "   " });
+    expect(blank.refused).toBeUndefined();
+    expect(blank.conditions).toEqual([]);
+  });
+
   it("bounds (S4, M6): a multiselect past 20 values is refused; 20 translate", () => {
     expect(SEARCH_MULTISELECT_MAX_VALUES).toBe(20);
     const twenty = Array.from({ length: 20 }, (_, i) => `K${i}`);

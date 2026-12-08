@@ -11,7 +11,10 @@
  * page sends the visitor on once it settles. accountHref validates `next`
  * again, so the callback can never be built around an unchecked value, and
  * keeps it in the QUERY: Better Auth validates the callback's path part only
- * (pinned by callback-url.test.ts).
+ * (pinned by callback-url.test.ts). The same address is the error callback,
+ * so a sign-in that does not finish lands on /account?next=…&error=<code>
+ * with its way back intact (LATER row 282; the library checks it like the
+ * callback and prefers it to `onAPIError.errorURL`, pinned in the same test).
  */
 import { useState } from "react";
 
@@ -31,9 +34,15 @@ export function SignInButtons({ next = null }: { next?: string | null }) {
   const signIn = async (provider: "discord" | "google") => {
     setPending(provider);
     setError(null);
+    // The same address both ways (LATER row 282): a sign-in the provider or
+    // the callback refuses comes back to /account with the return path still
+    // in its query, where the sentence shows and these buttons keep `next`.
+    // Without it the error redirect is /account alone and the way back is lost.
+    const landing = accountHref(next);
     const { error } = await authClient.signIn.social({
       provider,
-      callbackURL: accountHref(next),
+      callbackURL: landing,
+      errorCallbackURL: landing,
     });
     // On success the browser navigates away; reaching here means it didn't.
     if (error) {

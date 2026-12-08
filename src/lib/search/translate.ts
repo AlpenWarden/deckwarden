@@ -147,14 +147,18 @@ export function translateSearch(
   let scope: SetScope | undefined;
 
   for (const field of fields) {
-    const raw = params[field.key]?.trim();
-    if (!raw) continue;
-    if (raw.length > SEARCH_VALUE_MAX_CHARS) {
+    // Measured as given, before the trim (LATER row 365): a value padded
+    // with spaces past the limit is past the limit, and is never trimmed.
+    const given = params[field.key];
+    if (!given) continue;
+    if (given.length > SEARCH_VALUE_MAX_CHARS) {
       refused.push(
-        `${field.key}: ${raw.length} characters, the limit is ${SEARCH_VALUE_MAX_CHARS}`,
+        `${field.key}: ${given.length} characters, the limit is ${SEARCH_VALUE_MAX_CHARS}`,
       );
       continue;
     }
+    const raw = given.trim();
+    if (!raw) continue;
 
     switch (field.kind) {
       case "text": {

@@ -83,6 +83,16 @@ const mineDeck = (id: string, publicId: string) => ({
 
 type Call = [string, RequestInit | undefined];
 
+/**
+ * How long the first case waits for the bracket line (LATER row 397). The
+ * line is the end of the whole gate chain: three mocked fetches, the Games
+ * dialog's chunk, then use-bracket-facts' 500 ms debounce before the facts
+ * GET. `findByText`'s default is 1,000 ms, which left half a second for all
+ * but the debounce and ran out on a loaded machine (seen 2026-11-02 and
+ * 2026-11-23). Three seconds is the wait the sheets' tests already use.
+ */
+const GATE_CHAIN_MS = 3000;
+
 describe("PrivateShareGate", () => {
   it("the owner's browser: its tokens to mine, the matching deck's GET with its token, then one facts GET", async () => {
     setDeckToken(DECK_ID, "claim-token");
@@ -102,7 +112,11 @@ describe("PrivateShareGate", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     render(<PrivateShareGate publicId={PUBLIC_ID} />);
-    expect(await screen.findByText(/^Played as Bracket 2 \(Core\)/)).toBeTruthy();
+    expect(
+      await screen.findByText(/^Played as Bracket 2 \(Core\)/, undefined, {
+        timeout: GATE_CHAIN_MS,
+      }),
+    ).toBeTruthy();
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     const calls = fetchMock.mock.calls as unknown as Call[];

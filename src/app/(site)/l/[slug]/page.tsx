@@ -203,13 +203,19 @@ export default async function LeaderHubPage({ params }: PageProps<"/l/[slug]">) 
                 opens with this leader already in the leader zone (still a
                 draft — no server row until the first real edit). W4: the
                 island's server render is this exact anchor; a fresh pick
-                intent adds "Use for '{deck}'" after hydration only. */}
-            <HubBuildCta
-              game="optcg"
-              leaderKey={leader.externalKey}
-              label="Build with this leader"
-              autofill={Boolean(adapter.recommend?.autofill)}
-            />
+                intent adds "Use for '{deck}'" after hydration only. A
+                banned or not-legal leader is shown for reference and gets
+                no build action, the commander hub's rule (LATER row 508):
+                `status` is the leader's current unconditional row in
+                Standard, so a pair ban, which is conditional, blocks nothing. */}
+            {status === "legal" && (
+              <HubBuildCta
+                game="optcg"
+                leaderKey={leader.externalKey}
+                label="Build with this leader"
+                autofill={Boolean(adapter.recommend?.autofill)}
+              />
+            )}
             <Link href={`/cards/${leader.id}`} className="text-sm underline">
               Card details, printings & legality
               <ArrowRightIcon aria-hidden className="ml-1 inline size-4 align-[-0.2em]" />

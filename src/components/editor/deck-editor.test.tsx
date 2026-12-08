@@ -6214,7 +6214,7 @@ describe("the Tokens section's Hide (TOKEN-FILL)", () => {
     render(<DeckEditor deckId="deck-1" />);
     await pollFor(() => screen.queryByRole("button", { name: "Show Treasure" }));
     expect(screen.queryByRole("button", { name: "Hide Treasure" })).toBeNull();
-    expect(screen.getByRole("button", { name: /^Tokens/ }).textContent).toBe("Tokens0");
+    expect(screen.getByRole("button", { name: "Tokens 0" }).textContent).toBe("Tokens0");
     await settle(1500);
     await act(async () => {});
     expect(patchBodies()).toEqual([]);
@@ -6698,8 +6698,8 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
 
   const deckSize = () => document.querySelector("[data-slot=deck-size]")?.textContent;
   const maybeSection = () => document.querySelector<HTMLElement>("[data-slot=maybe-section]");
-  /** The section's disclosure: its label beside its count ("Maybe1"). */
-  const maybeTrigger = () => within(maybeSection()!).getByRole("button", { name: /^Maybe\d+$/ });
+  /** The section's disclosure: its label beside its count, named "Maybe 1" (LATER row 545). */
+  const maybeTrigger = () => within(maybeSection()!).getByRole("button", { name: /^Maybe \d+$/ });
   async function openMaybe() {
     fireEvent.click(maybeTrigger());
     await act(async () => {});

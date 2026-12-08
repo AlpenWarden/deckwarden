@@ -40,6 +40,33 @@ describe("HubBuildCta", () => {
     expect(ctas[1].getAttribute("href")).toBe("/decks/new?game=mtg&leader=abc-123");
   });
 
+  // LATER row 525. jsdom lays nothing out: this pins what the layout rests
+  // on, and the widths are the browser read in REDESIGN.md's record.
+  it("a 120-character deck name is cut short inside a button that can shrink; the link's text is still the whole name", () => {
+    const deckName = "A very long deck name ".repeat(6).slice(0, 120);
+    expect(deckName).toHaveLength(120);
+    writePickIntent({ ...intent, deckName });
+    render(<HubBuildCta game="mtg" leaderKey="abc-123" label="Build with this commander" />);
+    const [useFor, build] = screen.getAllByRole("button");
+    expect(useFor.textContent).toBe(`Use for “${deckName}”`);
+    expect(screen.getByRole("button", { name: `Use for “${deckName}”` })).toBe(useFor);
+
+    const classes = useFor.className.split(/\s+/);
+    expect(classes).toContain("max-w-full");
+    expect(classes).toContain("min-w-0");
+    expect(classes).toContain("shrink");
+    expect(classes).not.toContain("shrink-0");
+    const name = useFor.querySelector("[data-slot=deck-name]")!;
+    expect(name.textContent).toBe(deckName);
+    expect(name.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+    // The words around the name never shrink, so the closing quote stays after the cut.
+    expect(name.previousElementSibling?.textContent).toBe("Use for “");
+    expect(name.nextElementSibling?.textContent).toBe("”");
+    // The pinned anchor beside it is as it was.
+    expect(build.textContent).toBe("Build with this commander");
+    expect(build.className.split(/\s+/)).toContain("shrink-0");
+  });
+
   it("a wrong-game intent adds nothing", () => {
     writePickIntent({ ...intent, game: "optcg" });
     render(<HubBuildCta game="mtg" leaderKey="abc-123" label="Build with this commander" />);

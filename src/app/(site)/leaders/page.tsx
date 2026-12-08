@@ -48,6 +48,7 @@ import { loadOpLeaderIndex } from "@/lib/hub/queries";
 import { lettersToMask } from "@/lib/games/colors";
 import { OPTCG_COLORS } from "@/lib/games/optcg/colors";
 import type { OptcgAttrs } from "@/lib/games/optcg/adapter";
+import { NAME_RAW_MAX } from "@/lib/search/name-key";
 
 export const dynamic = "force-dynamic";
 
@@ -82,7 +83,8 @@ export default async function LeadersPage({ searchParams }: PageProps<"/leaders"
           .join("");
 
   // Name filter (W4 — /leaders parity with /commanders, the lockstep rule).
-  const rawQ = typeof sp.q === "string" ? sp.q : "";
+  // Cut to NAME_RAW_MAX as it is read, as /commanders does (LATER row 365).
+  const rawQ = (typeof sp.q === "string" ? sp.q : "").slice(0, NAME_RAW_MAX);
   const qActive = normalizeCardName(rawQ) !== "";
 
   const leaders = await loadOpLeaderIndex({ colorsMask, q: rawQ });

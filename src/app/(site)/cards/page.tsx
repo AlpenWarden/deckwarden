@@ -25,6 +25,14 @@
  * CardSearch's key: a link from /cards to /cards?q= (an example, here or in
  * the header) mounts a fresh search instead of handing new props to a grid
  * that read its starting values once.
+ *
+ * LATER row 129: every starting filter is in that key now, not the game and
+ * the name alone. CardSearch reads its filters from the address once, at
+ * mount, and never writes them back, so a client navigation from
+ * /cards?set=blb to bare /cards (the header's Browse, then Cards) handed new
+ * props to the grid it already had: the address said /cards and the grid
+ * still said Bloomburrow. With the key, any navigation that changes a
+ * starting filter mounts a fresh search; one that changes none keeps it.
  */
 import type { Metadata } from "next";
 
@@ -65,6 +73,10 @@ export default async function CardsPage({ searchParams }: PageProps<"/cards">) {
   const game = gameFrom(sp);
   const setField = setFieldKey(getAdapter(game).searchFields);
   const initialName = str(sp.q) || str(sp.name);
+  const initialType = str(sp.type);
+  const initialColors = game === "mtg" ? str(sp.ci) : str(sp.color);
+  const initialDistinct = game === "optcg" ? str(sp.traits) : "";
+  const initialSet = setField ? str(sp[setField]) : "";
   const examples = (await loadSearchExamples(utcDayKey(new Date()))).filter(
     (example) => example.game === game,
   );
@@ -81,15 +93,23 @@ export default async function CardsPage({ searchParams }: PageProps<"/cards">) {
       />
 
       <CardSearch
-        key={`${game}:${initialName}`}
+        // Every value the search starts from (row 129); JSON, so no value can run into its neighbor.
+        key={JSON.stringify([
+          game,
+          initialName,
+          initialType,
+          initialColors,
+          initialDistinct,
+          initialSet,
+        ])}
         game={game}
         // ?q= serves home's SearchAction JSON-LD; ?name= is the API's own key.
         initialName={initialName}
-        initialType={str(sp.type)}
-        initialColors={game === "mtg" ? str(sp.ci) : str(sp.color)}
+        initialType={initialType}
+        initialColors={initialColors}
         distinctField={game === "optcg" ? "traits" : undefined}
-        initialDistinct={game === "optcg" ? str(sp.traits) : ""}
-        initialSet={setField ? str(sp[setField]) : ""}
+        initialDistinct={initialDistinct}
+        initialSet={initialSet}
         examples={examples}
       />
 

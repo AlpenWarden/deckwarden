@@ -3,7 +3,8 @@
  * callbackURL they hand Better Auth — /account always (the claim runs
  * there), with `?next=` only when the value passes safeNextPath. A crafted
  * value must never reach the library: the buttons validate again even though
- * the page already did.
+ * the page already did. The error callback is the same address (LATER row
+ * 282), so a sign-in that does not finish keeps its return path.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,7 +35,11 @@ describe("SignInButtons", () => {
     render(<SignInButtons />);
     fireEvent.click(screen.getByRole("button", { name: "Sign in with Discord" }));
     await waitFor(() => expect(social).toHaveBeenCalledTimes(1));
-    expect(social).toHaveBeenCalledWith({ provider: "discord", callbackURL: "/account" });
+    expect(social).toHaveBeenCalledWith({
+      provider: "discord",
+      callbackURL: "/account",
+      errorCallbackURL: "/account",
+    });
   });
 
   it("with a return path the callback is /account?next=…, for either provider", async () => {
@@ -44,6 +49,7 @@ describe("SignInButtons", () => {
     expect(social).toHaveBeenLastCalledWith({
       provider: "discord",
       callbackURL: "/account?next=%2Fd%2Fuwvrnv2pv4t6",
+      errorCallbackURL: "/account?next=%2Fd%2Fuwvrnv2pv4t6",
     });
     unmount();
 
@@ -53,6 +59,7 @@ describe("SignInButtons", () => {
     expect(social).toHaveBeenLastCalledWith({
       provider: "google",
       callbackURL: "/account?next=%2Fd%2Fuwvrnv2pv4t6",
+      errorCallbackURL: "/account?next=%2Fd%2Fuwvrnv2pv4t6",
     });
   });
 
@@ -68,7 +75,11 @@ describe("SignInButtons", () => {
     render(<SignInButtons next={next} />);
     fireEvent.click(screen.getByRole("button", { name: "Sign in with Discord" }));
     await waitFor(() => expect(social).toHaveBeenCalledTimes(1));
-    expect(social).toHaveBeenCalledWith({ provider: "discord", callbackURL: "/account" });
+    expect(social).toHaveBeenCalledWith({
+      provider: "discord",
+      callbackURL: "/account",
+      errorCallbackURL: "/account",
+    });
   });
 
   it("a refused sign-in shows the message and frees the buttons", async () => {

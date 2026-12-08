@@ -107,7 +107,12 @@ export function MaybeSection({
       render={<section data-slot="maybe-section" className={className} />}
     >
       <h3 className={GROUP_HEADER_CLASS}>
-        <CollapsibleTrigger className="group/trigger flex items-center gap-2 rounded text-left hover:underline pointer-coarse:min-h-11">
+        {/* The name is spelled out (LATER row 545): the label and the count are
+            two spans with nothing between them, which read as one word. */}
+        <CollapsibleTrigger
+          aria-label={`${zone.label} ${qty}`}
+          className="group/trigger flex items-center gap-2 rounded text-left hover:underline pointer-coarse:min-h-11"
+        >
           <span className="type-eyebrow text-muted-foreground">{zone.label}</span>
           <span
             data-slot="group-count"

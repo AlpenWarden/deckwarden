@@ -21,7 +21,18 @@ export const NAME_MIN_CHARS = 2;
  */
 export const NAME_QUERY_MAX = 100;
 
+/**
+ * Raw characters read before normalizing (LATER row 365, the 2026-10-30
+ * security audit's normalize record): the cap above cuts AFTER the
+ * normalizer has walked the whole value, so a 16 KB `?q=` still bought about
+ * 10 ms of a hub page's render. Four times the kept length leaves room for
+ * what normalizing removes (accents typed as combining marks, runs of
+ * spaces), and a real name is far inside it. The two hub index pages cut
+ * their `?q=` to it as they read it, so the page stops echoing the rest.
+ */
+export const NAME_RAW_MAX = 4 * NAME_QUERY_MAX;
+
 /** The normalized, capped query text ("" when nothing survives). */
 export function nameKey(raw: string): string {
-  return normalizeCardName(raw).slice(0, NAME_QUERY_MAX).trim();
+  return normalizeCardName(raw.slice(0, NAME_RAW_MAX)).slice(0, NAME_QUERY_MAX).trim();
 }

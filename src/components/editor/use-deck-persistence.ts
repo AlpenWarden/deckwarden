@@ -168,6 +168,16 @@ export function useDeckPersistence({
   // Keepalive copies still in flight (LATER row 163), settled or not: the
   // next save waits for their answers before it diffs.
   const keepaliveRef = useRef<Promise<void> | null>(null);
+  // Whether the editor is still on screen (LATER row 573): a create can
+  // answer after a client-side navigation took the editor away. Set in the
+  // effect as well as cleared, so Strict Mode's second mount reads true.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   /**
    * Draft mode's whole point (P2.8 follow-up): the deck row is created by the
@@ -230,8 +240,14 @@ export function useDeckPersistence({
         accountDeck: json.claimToken === null,
       });
       // Same editor, real URL from here on — reloads and back/forward land on
-      // /decks/[id]/edit; no remount, no lost pane state.
-      window.history.replaceState(null, "", `/decks/${json.deck.id}/edit`);
+      // /decks/[id]/edit; no remount, no lost pane state. Only while the
+      // editor is still the page (LATER row 573): a player who followed a
+      // link while the create was out is on another page by now, and the
+      // rewrite would put the editor's address over it. The row exists
+      // either way, and the save that asked for it goes on below.
+      if (mountedRef.current) {
+        window.history.replaceState(null, "", `/decks/${json.deck.id}/edit`);
+      }
       if (json.claimToken && !setDeckToken(json.deck.id, json.claimToken)) {
         throw new Error(
           "Couldn't store this deck's edit key. Enable browser storage and try again.",

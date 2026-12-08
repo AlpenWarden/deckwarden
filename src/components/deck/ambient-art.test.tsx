@@ -187,6 +187,29 @@ describe("AmbientArt", () => {
   });
 });
 
+describe("AmbientArt credit width (LATER row 469)", () => {
+  // jsdom lays nothing out: this pins the two things the layout rests on, and
+  // the widths themselves are the browser read in REDESIGN.md's record.
+  it("a long credit may wrap, and the chip is bounded by the surface's width", () => {
+    const twoArtists = "Justin Hernandez & Alexis Hernandez";
+    render(
+      <AmbientArt
+        art={art("https://cards.scryfall.io/a.jpg", twoArtists)}
+        swatches={MANA}
+        appearance={ON}
+      />,
+    );
+    fireEvent.load(crops()[0]);
+    const classes = (chip() as HTMLElement).className.split(/\s+/);
+    expect(classes).not.toContain("whitespace-nowrap");
+    expect(classes).toContain("left-3");
+    // Its left offset (12 px) and 4 px more: never past the right edge.
+    expect(classes).toContain("max-w-[calc(100%-1rem)]");
+    // The whole line is still the chip's text: artist and © (the attribution rule).
+    expect(chip()?.textContent).toBe(`Art: ${twoArtists} · ™ & © Wizards of the Coast`);
+  });
+});
+
 describe("AmbientArt creditInset (R4)", () => {
   it("lifts the chip by the given length; nothing inline without it", () => {
     const { rerender } = render(

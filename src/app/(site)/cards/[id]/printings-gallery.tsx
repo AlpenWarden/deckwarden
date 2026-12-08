@@ -76,7 +76,7 @@ import { usePrintingParam, writePrintingParam } from "./printing-param";
 export const FILTER_MIN_PRINTINGS = 12;
 /**
  * Rows shown before "Show all {total} printings" (U7b, WAVE5.md D8): the
- * rest of the inline rows render `hidden` (every one stays in the ISR HTML)
+ * rest of the inline rows render `hidden` (every one stays in the server's HTML)
  * until the one button opens them — the same button that fetches the tail
  * past the inline 100, so one click shows everything the card has. A set
  * filter shows its matches whole, and a pinned row past the fold (a deep
@@ -114,8 +114,9 @@ type TailStatus = "idle" | "loading" | "done" | "error";
 
 /**
  * W7: the card page's outbound buy link, built SERVER-SIDE by the page from
- * the adapter declaration + the build-time affiliate env (ISR-safe — the ●
- * route never reads env at request time) and passed through as data. `rel`
+ * the adapter declaration + the build-time affiliate env (safe for a page
+ * the CDN keeps: the route never reads env at request time) and passed
+ * through as data. `rel`
  * rides along so no "sponsored" literal ships in this client bundle.
  */
 export interface CardBuyLink {

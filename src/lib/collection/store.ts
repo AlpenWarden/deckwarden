@@ -9,6 +9,8 @@
  * (SELECT ... FOR UPDATE) so two concurrent imports can't race past the cap.
  * Inserts go in 2k-row VALUES chunks (fine on Postgres, small enough per
  * statement); `xmax = 0` on RETURNING distinguishes inserted from updated.
+ * The import ends with `ANALYZE collections`, so the planner knows the new
+ * rows from the commit on (LATER row 511).
  *
  * Resolution (resolve.ts) runs before the transaction — reads only — and
  * the pure planner (plan.ts) decides finishes, folds duplicates and applies
@@ -111,6 +113,18 @@ export async function importCollection(
       }
     }
 
+    const summary = await collectionSummary(userId, tx);
+
+    // The transaction's last statement (LATER row 511): fresh statistics for
+    // the table, true the moment the import commits. Until autovacuum's own
+    // ANALYZE, about a minute later, the planner still read the player's
+    // collection as empty and started every owned statement from it (an
+    // owned Suggestions request at the cap took about 1.3 s longer). ANALYZE
+    // samples the table and counts this transaction's own rows as live; its
+    // lock blocks no read and no write, only another ANALYZE or a vacuum of
+    // this table, and it is last so that lock is held for the commit alone.
+    await tx.execute(sql`analyze ${collections}`);
+
     return {
       mode,
       received: rows.length,
@@ -124,7 +138,7 @@ export async function importCollection(
       updated,
       deleted,
       capped: plan.capped,
-      summary: await collectionSummary(userId, tx),
+      summary,
     };
   });
 }

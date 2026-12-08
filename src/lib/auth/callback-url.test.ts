@@ -18,12 +18,17 @@
  *  - the library validates the callback's PATH part only and never looks
  *    inside the query — so safeNextPath is the only gate for `next`;
  *  - the callback survives the whole round trip: the provider's redirect
- *    ends on /account?next=… byte for byte, signed in.
+ *    ends on /account?next=… byte for byte, signed in;
+ *  - the error callback (LATER row 282) is checked like the callback, and a
+ *    sign-in the provider refuses comes back to it with the return path
+ *    still in its query, where without it the landing is /account alone.
  */
 import { betterAuth } from "better-auth";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { accountHref, safeNextPath } from "./next-path";
+import { signInErrorMessage } from "./sign-in-error";
+import { OAUTH_ERROR_LANDING } from "./verified-email";
 
 const BASE = "http://localhost:3000";
 const DECK_PATH = "/d/uwvrnv2pv4t6";
@@ -35,14 +40,20 @@ function instance() {
     socialProviders: { discord: { clientId: "test-client", clientSecret: "test-client-secret" } },
     advanced: { disableOriginCheck: false },
     telemetry: { enabled: false },
+    // The app's own landing for a failed callback (src/lib/auth.ts).
+    onAPIError: OAUTH_ERROR_LANDING,
   });
 }
 
-function signIn(callbackURL: string): Request {
+function signIn(callbackURL: string, errorCallbackURL?: string): Request {
   return new Request(`${BASE}/api/auth/sign-in/social`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: BASE },
-    body: JSON.stringify({ provider: "discord", callbackURL }),
+    body: JSON.stringify({
+      provider: "discord",
+      callbackURL,
+      ...(errorCallbackURL === undefined ? {} : { errorCallbackURL }),
+    }),
   });
 }
 
@@ -164,6 +175,64 @@ describe("the whole round trip", () => {
     // 4. What the account page then reads is the deck's path, validated.
     const landed = new URL(String(returned.headers.get("location")), BASE);
     expect(landed.pathname).toBe("/account");
+    expect(safeNextPath(landed.searchParams.get("next"))).toBe(DECK_PATH);
+  });
+});
+
+describe("a sign-in that does not finish (LATER row 282)", () => {
+  /** The provider sends the browser back with an error instead of a code. */
+  async function refusedByProvider(
+    auth: ReturnType<typeof instance>,
+    started: Response,
+  ): Promise<Response> {
+    const { url } = (await started.json()) as { url: string };
+    const state = new URL(url).searchParams.get("state");
+    const redirectUri = new URL(url).searchParams.get("redirect_uri");
+    return auth.handler(
+      new Request(`${redirectUri}?error=access_denied&state=${encodeURIComponent(String(state))}`, {
+        headers: { cookie: cookieHeader(started) },
+      }),
+    );
+  }
+
+  it("the error callback is checked like the callback: another host is refused with 403", async () => {
+    const auth = instance();
+    for (const errorCallbackURL of ["//evil.example/account", "https://evil.example/account"]) {
+      const res = await auth.handler(signIn(accountHref(DECK_PATH), errorCallbackURL));
+      expect(res.status, errorCallbackURL).toBe(403);
+    }
+    // The address the buttons send passes, with and without a return path.
+    for (const landing of [accountHref(), accountHref(DECK_PATH)]) {
+      expect((await auth.handler(signIn(landing, landing))).status, landing).toBe(200);
+    }
+  });
+
+  it("without an error callback the landing is /account alone: the return path is gone (the control)", async () => {
+    const auth = instance();
+    const started = await auth.handler(signIn(accountHref(DECK_PATH)));
+    expect(started.status).toBe(200);
+    const returned = await refusedByProvider(auth, started);
+    expect(returned.status).toBe(302);
+    expect(returned.headers.get("location")).toBe("/account?error=access_denied");
+  });
+
+  it("with the buttons' error callback the landing keeps the return path, and the page reads both", async () => {
+    const landing = accountHref(DECK_PATH);
+    const auth = instance();
+    const started = await auth.handler(signIn(landing, landing));
+    expect(started.status).toBe(200);
+    const returned = await refusedByProvider(auth, started);
+    expect(returned.status).toBe(302);
+    expect(returned.headers.get("location")).toBe(
+      "/account?next=%2Fd%2Fuwvrnv2pv4t6&error=access_denied",
+    );
+    // No session came of it.
+    expect(cookieHeader(returned)).not.toContain("better-auth.session_token=");
+
+    // What the account page then reads: the sentence for the code, and the deck's path for the buttons.
+    const landed = new URL(String(returned.headers.get("location")), BASE);
+    expect(landed.pathname).toBe("/account");
+    expect(signInErrorMessage(landed.searchParams.get("error") ?? undefined)).toBeTruthy();
     expect(safeNextPath(landed.searchParams.get("next"))).toBe(DECK_PATH);
   });
 });

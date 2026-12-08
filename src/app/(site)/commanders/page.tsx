@@ -60,6 +60,7 @@ import {
   type ColorMatch,
 } from "@/lib/hub/color-filter";
 import { LEADERS_PAGE_SIZE, loadLeaderIndex } from "@/lib/hub/queries";
+import { NAME_RAW_MAX } from "@/lib/search/name-key";
 
 export const dynamic = "force-dynamic";
 
@@ -94,7 +95,9 @@ export default async function CommandersPage({ searchParams }: PageProps<"/comma
   // Name filter (W4, REC-2): normalized in the query itself; qActive gates
   // the filtered empty state, rawQ echoes what the reader typed. The GET
   // form carries no page input — a new filter restarts at page 1.
-  const rawQ = typeof sp.q === "string" ? sp.q : "";
+  // Cut to NAME_RAW_MAX as it is read (LATER row 365): the filter reads no
+  // more of it, and nothing past it is normalized or echoed into the page.
+  const rawQ = (typeof sp.q === "string" ? sp.q : "").slice(0, NAME_RAW_MAX);
   const qActive = normalizeCardName(rawQ) !== "";
 
   // The color filter (COLOR-INCLUDES): `colors` as it always read ("c" alone

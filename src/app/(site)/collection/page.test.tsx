@@ -178,9 +178,11 @@ describe("/collection — signed out", () => {
   it("the sign-in comes back here: the callback is /account carrying this page as `next`", async () => {
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Sign in with Google" }));
+    // The error callback is the same address (LATER row 282): a refused sign-in keeps the way back too.
     expect(mocks.signInSocial).toHaveBeenCalledWith({
       provider: "google",
       callbackURL: "/account?next=%2Fcollection",
+      errorCallbackURL: "/account?next=%2Fcollection",
     });
   });
 });

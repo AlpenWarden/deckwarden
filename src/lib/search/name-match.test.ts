@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { searchIdPrefix } from "@/lib/cards/resolve-token";
 import { mtgAdapter } from "@/lib/games/mtg/adapter";
 import { optcgAdapter } from "@/lib/games/optcg/adapter";
-import { NAME_MIN_CHARS, NAME_QUERY_MAX, nameKey } from "@/lib/search/name-key";
+import { NAME_MIN_CHARS, NAME_QUERY_MAX, NAME_RAW_MAX, nameKey } from "@/lib/search/name-key";
 
 import {
   escapeLike,
@@ -95,6 +95,18 @@ describe("parseNameQuery — the typed text as a query", () => {
     expect(parseNameQuery(undefined)).toBeNull();
     const long = parseNameQuery("a".repeat(NAME_QUERY_MAX + 50))!;
     expect(long.text).toHaveLength(NAME_QUERY_MAX);
+  });
+
+  it("reads NAME_RAW_MAX raw characters and no more, before normalizing (LATER row 365)", () => {
+    expect(NAME_RAW_MAX).toBe(4 * NAME_QUERY_MAX);
+    // A name that ends inside the raw cap is read whole, whatever padding comes first.
+    expect(nameKey(`${" ".repeat(NAME_RAW_MAX - 8)}Sol Ring`)).toBe("sol ring");
+    // Past it nothing is read: the normalizer never walks the tail.
+    expect(nameKey(`${" ".repeat(NAME_RAW_MAX)}Sol Ring`)).toBe("");
+    expect(nameKey(`${" ".repeat(NAME_RAW_MAX - 3)}Sol Ring`)).toBe("sol");
+    expect(parseNameQuery(`${" ".repeat(16_000)}Sol Ring`)).toBeNull();
+    // A real name is far inside both caps.
+    expect(nameKey("Asmoranomardicadaistinaculdacar")).toBe("asmoranomardicadaistinaculdacar");
   });
 
   it("nameKey is the client's request key: one key per normalized text; one letter is below the floor", () => {

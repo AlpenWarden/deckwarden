@@ -49,13 +49,25 @@ export function HubBuildCta({
   return (
     <>
       {intent && (
+        // A deck name may be 120 characters (LATER row 525): the button is
+        // never wider than its row, and a name that does not fit is cut
+        // short inside it, with the closing quote still after it. The link's
+        // text is the whole name either way.
         <Button
           nativeButton={false}
+          className="max-w-full min-w-0 shrink"
           render={
             <Link href={`/decks/${encodeURIComponent(intent.deckId)}/edit?leader=${leaderKey}`} />
           }
         >
-          Use for “{intent.deckName}”
+          {/* One row of its own: the button puts a gap between its children. */}
+          <span className="flex min-w-0">
+            <span className="shrink-0">Use for “</span>
+            <span data-slot="deck-name" className="min-w-0 truncate">
+              {intent.deckName}
+            </span>
+            <span className="shrink-0">”</span>
+          </span>
         </Button>
       )}
       <Button

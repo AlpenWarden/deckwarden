@@ -1030,7 +1030,8 @@ describe("DeckListPane — the Maybe section (MAYBE-LIST)", () => {
     );
   }
   const maybe = () => document.querySelector<HTMLElement>("[data-slot=maybe-section]")!;
-  const trigger = () => within(maybe()).getByRole("button", { name: /^Maybe\d+$/ });
+  // The name is the label, a space, the count (LATER row 545); the text is the two spans as drawn.
+  const trigger = () => within(maybe()).getByRole("button", { name: /^Maybe \d+$/ });
 
   it("after Tokens, closed by default with its count; the count and the deck's size ignore it", () => {
     maybePane({ onMoveToDeck: () => undefined });
@@ -1040,6 +1041,7 @@ describe("DeckListPane — the Maybe section (MAYBE-LIST)", () => {
     expect(sections.slice(-2)).toEqual(["tokens-section", "maybe-section"]);
     expect(trigger().getAttribute("aria-expanded")).toBe("false");
     expect(trigger().textContent).toBe("Maybe1");
+    expect(within(maybe()).getByRole("button", { name: "Maybe 1" })).toBe(trigger());
     expect(document.querySelector("[data-slot=deck-size]")?.textContent).toBe("2 / 100 · 98 to go");
     // Not part of the deck's groups: no group lists Bolt.
     expect(screen.queryByRole("button", { name: "Lightning Bolt" })).toBeNull();

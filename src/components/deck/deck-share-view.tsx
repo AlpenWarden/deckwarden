@@ -331,21 +331,24 @@ export function DeckShareView({
   // prices — the colors/commander/release facts stay in decks.description
   // (the W8a sentence) and the curve in the Analytics section below.
   // Null-priced cards are skipped, so the total is honest-approximate (≈).
+  // Summed in whole cents (LATER row 348): a float sum of dollars lands a
+  // hair under an exact half dollar ($83.50 as 83.49999…) and rounded a
+  // dollar below /precons and the editor's estimate on three precons.
   const preconPrices = useMemo(() => {
     if (!precon) return null;
-    let total = 0;
+    let cents = 0;
     let priced = false;
     const perCard = new Map<string, { name: string; usd: number }>();
     for (const c of cards) {
       const usd = c.card.cheapestUsd;
       if (usd === null) continue;
       priced = true;
-      total += usd * c.qty;
+      cents += c.qty * Math.round(usd * 100);
       if (!perCard.has(c.cardId)) perCard.set(c.cardId, { name: c.card.name, usd });
     }
     if (!priced) return null;
     const priciest = [...perCard.values()].sort((a, b) => b.usd - a.usd).slice(0, 5);
-    return { total: Math.round(total), priciest };
+    return { total: Math.round(cents / 100), priciest };
   }, [precon, cards]);
 
   const snapshot = useMemo(

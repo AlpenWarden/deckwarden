@@ -37,7 +37,12 @@
  * edge while the art does and rests above the footer when the surface
  * scrolls past. Bottom-LEFT, because the toast viewport owns bottom-right
  * on `sm+`. `appearance` null (before hydration) renders nothing at all:
- * an Off reader never sees a flash.
+ * an Off reader never sees a flash. The chip stops 4 px short of the
+ * surface's right edge at the widest, and a credit longer than that wraps
+ * onto a second line (LATER row 469: on one line a two-artist credit ran
+ * 62 px past a 320 px screen and lost the end of its © line). The bound is
+ * that loose on purpose: the same credit is 370 px wide and stays on one
+ * line at 390 px, where it always fitted.
  */
 import { useEffect, useState } from "react";
 
@@ -183,7 +188,7 @@ export function AmbientArt({
           <p
             data-slot="art-credit"
             style={creditInset ? { bottom: creditInset } : undefined}
-            className="text-muted-foreground absolute bottom-2 left-3 rounded-md bg-(--ambient-credit) px-1.5 py-0.5 type-micro whitespace-nowrap"
+            className="text-muted-foreground absolute bottom-2 left-3 max-w-[calc(100%-1rem)] rounded-md bg-(--ambient-credit) px-1.5 py-0.5 type-micro"
           >
             {current.credit}
           </p>

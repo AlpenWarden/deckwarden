@@ -648,6 +648,26 @@ describe("DeckShareView — precon chrome (W8b, D7)", () => {
     ]);
   });
 
+  it("sums the estimate in cents: an exact half dollar rounds up, as /precons and the editor read it (LATER row 348)", () => {
+    // 3 × $1.20 + 29 × $0.10 is $6.50 to the cent. Added as dollars in this
+    // order the floats come to 6.499999999999991, which rounded to $6.
+    const halfDollar: ShareDeckCard[] = [
+      { ...wire(atraxa, commanderZone), card: { ...atraxa, image: null, cheapestUsd: 1.2 } },
+      { ...wire(solRing, mainZone), card: { ...solRing, image: null, cheapestUsd: 1.2 } },
+      ...filler.map((c, i) => ({
+        ...wire(c, mainZone),
+        card: { ...c, image: null, cheapestUsd: i === 0 ? 1.2 : i < 30 ? 0.1 : null },
+      })),
+    ];
+    const floats = halfDollar.reduce((sum, c) => sum + (c.card.cheapestUsd ?? 0) * c.qty, 0);
+    expect(floats).toBeLessThan(6.5);
+    expect(Math.round(floats)).toBe(6);
+
+    render(<DeckShareView deck={deck} cards={halfDollar} precon={precon} />);
+    const prices = screen.getByRole("banner").querySelector("[data-slot=precon-prices]")!;
+    expect(prices.textContent).toContain("Est. price today ≈ $7 (cheapest printings)");
+  });
+
   it("a user deck shows none of the chrome (the join is the test, not the id shape)", () => {
     render(<DeckShareView deck={deck} cards={cards} author={author} />);
     const header = screen.getByRole("banner");
@@ -1329,7 +1349,7 @@ describe("DeckShareView — the Maybe section (MAYBE-LIST)", () => {
     expect(within(header).getByTitle("Legal Commander deck").textContent).toBe(
       "The Warden approves this deck ✓",
     );
-    const trigger = within(maybe()!).getByRole("button", { name: /^Maybe\d+$/ });
+    const trigger = within(maybe()!).getByRole("button", { name: /^Maybe \d+$/ });
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(trigger.textContent).toBe("Maybe2");
     // After the deck's own groups, inside Cards.
@@ -1338,7 +1358,7 @@ describe("DeckShareView — the Maybe section (MAYBE-LIST)", () => {
 
   it("opened, it is read-only: the visitor's note and the names, no move, no remove, no legality mark", () => {
     render(<DeckShareView deck={deck} cards={withMaybe} />);
-    fireEvent.click(within(maybe()!).getByRole("button", { name: /^Maybe\d+$/ }));
+    fireEvent.click(within(maybe()!).getByRole("button", { name: /^Maybe \d+$/ }));
     const section = maybe()!;
     expect(
       within(section).getByText("Cards the builder is considering. They’re not part of the deck."),
@@ -1357,7 +1377,7 @@ describe("DeckShareView — the Maybe section (MAYBE-LIST)", () => {
     fireEvent.click(
       within(within(cardsRegion).getByRole("group", { name: "View" })).getByText("Grid"),
     );
-    fireEvent.click(within(maybe()!).getByRole("button", { name: /^Maybe\d+$/ }));
+    fireEvent.click(within(maybe()!).getByRole("button", { name: /^Maybe \d+$/ }));
     const section = maybe()!;
     expect(within(section).getByRole("button", { name: "Show Lightning Bolt" })).toBeTruthy();
     expect(within(section).getByRole("button", { name: "Show Arcane Signet" })).toBeTruthy();

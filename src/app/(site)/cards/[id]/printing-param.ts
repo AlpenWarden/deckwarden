@@ -3,10 +3,13 @@
  * page's hero shows. View state, never deck state — written with
  * `history.replaceState` so back/forward gain no entries, read through
  * `useSyncExternalStore` with a NULL SERVER SNAPSHOT (the leader-pick-intent
- * discipline): /cards/[id] is ISR and its server HTML must stay the default
+ * discipline): /cards/[id]'s server HTML is kept by the CDN and shared by
+ * every visitor (the page is dynamic and cached there since 2026-10-18,
+ * next.config.ts; it was ISR before), so it must stay the default
  * printing's — the island restores the deep link after hydration. Never
- * `useSearchParams` — that would drag the route out of ●. The canonical tag
- * ignores this param by construction (generateMetadata never reads it).
+ * `useSearchParams`, and nothing in the server render may read the query
+ * string: a kept page must not depend on it. The canonical tag ignores this
+ * param by construction (generateMetadata never reads it).
  */
 import { useSyncExternalStore } from "react";
 

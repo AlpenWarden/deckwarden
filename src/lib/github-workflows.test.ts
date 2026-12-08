@@ -142,6 +142,34 @@ describe("the nightly's time budget (the 2026-10-30 audit's bulk-read record)", 
       expect(nightly.slice(at, at + 200), name).toContain("if: ${{ !cancelled() }}");
     }
   });
+
+  it("runs the Topdeck feed behind !cancelled() as well: a red step before it costs it no night (LATER row 386)", () => {
+    const at = nightly.indexOf("- name: Ingest Topdeck tournament results");
+    expect(at).toBeGreaterThan(-1);
+    // The step's own lines: from its name to the next step or comment block.
+    const step = nightly.slice(at, nightly.indexOf("\n\n", at));
+    expect(step).toContain("        if: ${{ !cancelled() }}\n");
+    expect(step).toContain("        run: pnpm ingest:topdeck\n");
+    // It is still capped, like every step.
+    expect(step).toContain("        timeout-minutes: 15\n");
+  });
+
+  it("leaves the Magic chain as the only ingest steps without it: Scryfall, which runs first, and the two that read what it just wrote", () => {
+    const text = nightly;
+    const ingests = nightlySteps(text)
+      .map(({ step }) => step)
+      .filter((step) => step.startsWith("- name: Ingest "));
+    const skipped = ingests.filter((step) => {
+      const at = text.indexOf(step);
+      return !text.slice(at, text.indexOf("\n\n", at)).includes("if: ${{ !cancelled() }}");
+    });
+    expect(ingests).toHaveLength(6);
+    expect(skipped.map((step) => step.replace(/ \(.*$/, ""))).toEqual([
+      "- name: Ingest Scryfall",
+      "- name: Ingest MTGJSON Commander precons",
+      "- name: Ingest Commander Spellbook combos",
+    ]);
+  });
 });
 
 describe("dependabot.yml", () => {
