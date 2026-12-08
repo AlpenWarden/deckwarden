@@ -1,6 +1,6 @@
 # Deckwarden — Wave 2 plan (W-series): crest rebrand + ten feature ideas
 
-**Status:** approved by the owner 2026-09-19; no package has shipped — the progress tracker is at the end of this file.
+**Status:** approved by the owner 2026-09-19. **Wave 2 is complete:** every package, W1 to W10, shipped between 2026-09-19 and 2026-09-22 (W1 `e40342d` through W10 `92b574a`) — the progress tracker is at the end of this file. (Brought up to date at the docs truth-up of 2026-12-07; until then this line still read "no package has shipped".)
 **Saved:** September 19, 2026, from a planning-only session against `b67ee0b` (nothing was implemented, installed, or deployed in that session). The body below is the approved plan verbatim; only this header, one note in section G, and the tracker were added when it landed.
 **Canonical copy:** `WAVE2.md` in the repo root (this file). The copy under `~/.claude/plans/` is the planning session's snapshot.
 **Working rules:** the CLAUDE.md session protocol applies unchanged — one package per session, deployed and `pnpm check`-green or not done, anything out of scope to `LATER.md` with a trigger. W1's step 0 adds build plan §6c, the CLAUDE.md line and the REDESIGN.md addendum that make W-packages legal sessions.
@@ -627,6 +627,7 @@ LATER  on-site tournament lists · One Piece starter decks / autofill · affilia
 - [ ] `smoke:seo`, `smoke:hubs`, `smoke:optcg`, `smoke:engagement` green on dev (pins: hero, titles, `aria-label="Deckwarden"` on the 404, `♥`, ©BANDAI).
 - [ ] Deployed; Vercel status success (GitHub commit status, context "Vercel"); prod spot-check of home, one hub, and the editor draft in both themes.
 - [ ] Ship note + `LATER.md` rows written; memory updated.
+- *Noted at the docs truth-up of 2026-12-07: the seven boxes above were never ticked. W1 shipped on 2026-09-19 (step 0 `4b21d00`, feat `e40342d`); the progress tracker's tick and the ship note in `W1-session-prompt.md` are the record of what was verified. The boxes stay as the contract wrote them.*
 
 ---
 

@@ -679,6 +679,7 @@ Each package depends on the one before it unless stated. A warm beta signal stil
 - [ ] Deployed; Vercel status success on the full sha. Prod pass, signed out, zero creates: home's shelf copy in the server HTML; `/d/k88m2jdjtykk`'s Mana sources rows; one hub's combo total sentence.
 - [ ] One click handed to the owner, signed in on prod: open one of your decks' share page — "Open in editor" is there.
 - [ ] Ship note, `LATER.md` rows, tracker tick, memory, and `Y2a-session-prompt.md` written.
+- *Noted at the docs truth-up of 2026-12-07: the nine boxes above were never ticked. Y1 shipped on 2026-10-01 (step 0 `0e55ec2`, feat `dcfcdcf`); the progress tracker's tick is the record of what was verified. The boxes stay as the contract wrote them.*
 
 ---
 
