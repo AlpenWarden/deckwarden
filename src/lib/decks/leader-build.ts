@@ -19,9 +19,11 @@
  * The rule has two older homes, each in its own code and left as they are:
  * the commander hub's page (`status === "legal"` over `loadLeaderStatus`,
  * src/lib/hub/queries.ts) and the collection page's read (`loadOwnedLeaders`
- * and `rankOwnedLeaders`, src/lib/collection/leaders.ts). The header's
- * dropdown reads it from a column built on `leaderFormat` here
- * (`buildBlockedSql`, src/lib/search/suggest.ts).
+ * and `rankOwnedLeaders`, src/lib/collection/leaders.ts). Since LATER row
+ * 508 the One Piece leader hub's page carries the commander hub's
+ * comparison too, read for Standard, so that comparison is written on both
+ * hub pages. The header's dropdown reads the rule from a column built on
+ * `leaderFormat` here (`buildBlockedSql`, src/lib/search/suggest.ts).
  *
  * Client-safe on purpose: it imports the seeded reference rows, a file with
  * no imports of its own, and never `@/db` or the adapter registry. The grid
