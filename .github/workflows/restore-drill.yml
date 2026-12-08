@@ -129,6 +129,20 @@ jobs:
           else
             echo "deck_games absent from this dump (taken before migration 0018) — journal check skipped"
           fi
+          # The first full list (FIRST-LIST, 0022): every baseline's deck
+          # restored, and every card it names present in the identity map (the
+          # same remap as deck_cards). The table joined the backup on
+          # 2026-12-08; dumps taken before that have no table.
+          if [ "$(psql "$SCRATCH_URL" -Atc "SELECT to_regclass('public.deck_baselines') IS NOT NULL")" = "t" ]; then
+            BASELINES=$(psql "$SCRATCH_URL" -Atc "SELECT count(*) FROM deck_baselines")
+            BASELINE_DANGLING=$(psql "$SCRATCH_URL" -Atc "
+              SELECT (SELECT count(*) FROM deck_baselines b LEFT JOIN decks d ON d.id = b.deck_id WHERE d.id IS NULL)
+                   + (SELECT count(*) FROM (SELECT (c->>'cardId')::uuid AS cid FROM deck_baselines b, jsonb_array_elements(b.cards) c) f LEFT JOIN identity_map m ON m.id = f.cid WHERE m.id IS NULL)")
+            echo "deck_baselines: $BASELINES first list(s); dangling deck/identity refs: $BASELINE_DANGLING"
+            [ "$BASELINE_DANGLING" = "0" ] || { echo "FAIL: first lists reference a missing deck or an id missing from the identity map"; exit 1; }
+          else
+            echo "deck_baselines absent from this dump (taken before the table joined the backup) — first-list check skipped"
+          fi
           echo "restore drill PASSED"
 
       - name: Verify account-links CSV loads and covers restored users

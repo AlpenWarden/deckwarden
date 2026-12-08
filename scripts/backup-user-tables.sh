@@ -22,7 +22,14 @@ DIRECT_URL="${DATABASE_URL/-pooler./.}"
 # `deck_games` (Y9a, migration 0018): the game journal — one row per logged
 # game, cascading from decks; its `version` numbers point into deck_versions
 # (no FK) and its opponents are external keys, so it restores as-is.
-USER_TABLES="users decks deck_folders deck_cards deck_versions deck_likes deck_bookmarks collections precon_products deck_games"
+# `deck_baselines` (FIRST-LIST, migration 0022): a deck's first full list, one
+# row per deck, cascading from decks. Its `cards` are identity ids, so a
+# restore into a rebuilt corpus remaps them with the identity map, as it does
+# deck_cards. The table shipped 2026-11-26 and joined this list 2026-12-08:
+# dumps taken between those dates do not hold it.
+# A table added to src/db/schema.ts has to be placed here or in the test's
+# not-dumped list: src/lib/backups/user-tables.test.ts fails until it is.
+USER_TABLES="users decks deck_folders deck_cards deck_versions deck_likes deck_bookmarks collections precon_products deck_games deck_baselines"
 EXISTING=$(psql "$DIRECT_URL" -Atc \
   "SELECT string_agg(tablename, ' ') FROM pg_tables WHERE schemaname='public'
    AND tablename = ANY(string_to_array('$USER_TABLES', ' '))")
