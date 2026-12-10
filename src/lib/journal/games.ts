@@ -162,6 +162,33 @@ async function loadOpponentNames(
   return Object.fromEntries(rows.map((r) => [r.key, r.name]));
 }
 
+/**
+ * Which of `keys` name no card of the deck's game (LATER row 198) — ONE
+ * statement over the (game, external key) unique index, and none when there
+ * is nothing to ask. The zod body checks a key's shape only, so before this
+ * a scripted POST could store a key that names nothing.
+ *
+ * Any card of the game passes, a leader candidate or not. The row's sketch
+ * asked for a leader candidate as an opponent's first key; the dialog cannot
+ * keep that promise, because its second box offers every card (Magic's
+ * Backgrounds are no candidates) and removing a pair's first leader leaves
+ * the second standing alone, and check.ts's contract is that a game the
+ * dialog offers always passes. A removed card passes too: its row and its
+ * name are still there (`loadOpponentNames` reads them the same way).
+ */
+export async function unknownOpponentKeys(
+  gameId: number,
+  keys: readonly string[],
+): Promise<string[]> {
+  if (keys.length === 0) return [];
+  const rows = await getDb()
+    .select({ key: cardIdentities.externalKey })
+    .from(cardIdentities)
+    .where(and(eq(cardIdentities.gameId, gameId), inArray(cardIdentities.externalKey, [...keys])));
+  const found = new Set(rows.map((r) => r.key));
+  return keys.filter((key) => !found.has(key));
+}
+
 export async function listGames(deck: { id: string; gameId: number }): Promise<GamesList> {
   const db = getDb();
   const deckId = deck.id;

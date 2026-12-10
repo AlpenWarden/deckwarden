@@ -11,9 +11,11 @@ import { getAdapter } from "@/lib/games/registry";
 import {
   journalIssue,
   LOG_BODY,
+  opponentKeysToResolve,
   parseGameParam,
   PATCH_BODY,
   playedOnTooLate,
+  unknownOpponentIssues,
   utcDay,
   type GameFields,
 } from "./check";
@@ -147,6 +149,34 @@ describe("the routes' bodies", () => {
     expect(ok([[ORACLE], ["OP15-058"]])).toBe(true);
     expect(ok([["Atraxa, Praetors' Voice"]])).toBe(false);
     expect(ok([[]])).toBe(false);
+  });
+
+  it("the keys to look up: each new one once, none the game already holds (LATER row 198)", () => {
+    expect(opponentKeysToResolve(null)).toEqual([]);
+    expect(opponentKeysToResolve(undefined)).toEqual([]);
+    expect(opponentKeysToResolve([])).toEqual([]);
+    // POST: every distinct key, in the order met.
+    expect(opponentKeysToResolve([[ORACLE], ["OP15-058", ORACLE], ["OP15-058"]])).toEqual([
+      ORACLE,
+      "OP15-058",
+    ]);
+    // PATCH: the stored game's keys are not asked about again, wherever they sit now.
+    expect(opponentKeysToResolve([["OP15-058"], [ORACLE, "ST10-001"]], [[ORACLE]])).toEqual([
+      "OP15-058",
+      "ST10-001",
+    ]);
+    expect(opponentKeysToResolve([[ORACLE]], [[ORACLE], ["OP15-058"]])).toEqual([]);
+    expect(opponentKeysToResolve([[ORACLE]], null)).toEqual([ORACLE]);
+  });
+
+  it("an unknown key's issues point at every place it sits", () => {
+    expect(
+      unknownOpponentIssues([[ORACLE], ["OP15-058", "ST10-001"], ["ST10-001"]], ["ST10-001"]),
+    ).toEqual([
+      { code: "custom", path: ["opponents", 1, 1], message: "Unknown card" },
+      { code: "custom", path: ["opponents", 2, 0], message: "Unknown card" },
+    ]);
+    expect(unknownOpponentIssues([[ORACLE]], [])).toEqual([]);
   });
 
   it("PATCH changes at least one field and never the version or the list", () => {

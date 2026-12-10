@@ -38,7 +38,9 @@ const PLAYED_ON = z
 /**
  * An opponent's leader as the game's external key (Magic: a Scryfall oracle
  * id; One Piece: a printed id like OP15-058) — shape only here; Y9b's
- * suggest box is what picks them.
+ * suggest box is what picks them, and the routes look a new key up before
+ * they write (LATER row 198: `opponentKeysToResolve` below,
+ * `unknownOpponentKeys` in games.ts).
  */
 const OPPONENT_KEY = z
   .string()
@@ -109,6 +111,48 @@ export function utcDay(now: Date): string {
  */
 export function playedOnTooLate(playedOn: string, now: Date): boolean {
   return playedOn > utcDay(new Date(now.getTime() + 24 * 60 * 60 * 1000));
+}
+
+/**
+ * The keys the routes look up before a write (LATER row 198): each distinct
+ * key among `opponents` that `held` does not already carry. POST passes no
+ * `held`. PATCH passes the stored game's opponents, so a key the game
+ * already holds is never asked about again: an edit that re-sends an old
+ * game's opponents (the dialog sends the whole list when one changes) cannot
+ * start failing over a key stored before the lookup existed, and a change
+ * that sends no opponents asks nothing.
+ */
+export function opponentKeysToResolve(
+  opponents: readonly (readonly string[])[] | null | undefined,
+  held: readonly (readonly string[])[] | null = null,
+): string[] {
+  if (!opponents) return [];
+  const known = new Set(held?.flat() ?? []);
+  return [...new Set(opponents.flat())].filter((key) => !known.has(key));
+}
+
+/**
+ * The 400 for a key that names no card: `parseJsonBody`'s own word for a
+ * refused body, because it is the refusal a key of the wrong shape gets
+ * (the routes' tests pin the two together). The dialog shows a 400's
+ * `error`, and its suggest box only ever sends a card's key, so a person
+ * meets this sentence no more often than the shape's.
+ */
+export const UNKNOWN_OPPONENT_ERROR = "Invalid body";
+
+/** One issue per place an unknown key sits, in zod's custom shape. */
+export function unknownOpponentIssues(
+  opponents: readonly (readonly string[])[],
+  unknown: readonly string[],
+): { code: "custom"; path: (string | number)[]; message: string }[] {
+  const missing = new Set(unknown);
+  return opponents.flatMap((keys, o) =>
+    keys.flatMap((key, l) =>
+      missing.has(key)
+        ? [{ code: "custom" as const, path: ["opponents", o, l], message: "Unknown card" }]
+        : [],
+    ),
+  );
 }
 
 /** The adapter's checks over a whole game; the first problem, or null. */

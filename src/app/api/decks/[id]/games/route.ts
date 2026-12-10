@@ -16,21 +16,27 @@
  * The gate, in order (requireJournalDeck): session 401 → the per-user
  * bucket (writes 30/min + 200/day, reads 60/min) → 404 / owner 403 → a
  * guest deck 400 "Sign in to keep a game journal" → zod → the adapter's
- * journal checks. Owner-only both ways; caching intent: force-dynamic +
- * no-store — the output depends on the session and changes with every log.
+ * journal checks → the opponents' keys looked up (LATER row 198: one
+ * statement, after every refusal that costs none; a key that names no card
+ * of the deck's game is the 400 a key of the wrong shape gets). Owner-only
+ * both ways; caching intent: force-dynamic + no-store — the output depends
+ * on the session and changes with every log.
  */
 import { NextResponse, type NextRequest } from "next/server";
 
-import { noStoreJson, parseJsonBody } from "@/lib/api/json";
+import { badRequest, noStoreJson, parseJsonBody } from "@/lib/api/json";
 import { requireJournalDeck } from "@/lib/decks/route-helpers";
 import {
   journalIssue,
   LOG_BODY,
+  opponentKeysToResolve,
   playedOnTooLate,
+  UNKNOWN_OPPONENT_ERROR,
+  unknownOpponentIssues,
   utcDay,
   type GameFields,
 } from "@/lib/journal/check";
-import { listGames, logGame } from "@/lib/journal/games";
+import { listGames, logGame, unknownOpponentKeys } from "@/lib/journal/games";
 import { RATE_LIMITS } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -65,6 +71,13 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/decks/[
   }
   const issue = journalIssue(access.journal, game);
   if (issue) return noStoreJson({ error: issue }, { status: 400 });
+  const unknown = await unknownOpponentKeys(
+    access.deck.gameId,
+    opponentKeysToResolve(game.opponents),
+  );
+  if (unknown.length > 0) {
+    return badRequest(UNKNOWN_OPPONENT_ERROR, unknownOpponentIssues(game.opponents ?? [], unknown));
+  }
 
   const logged = await logGame(access.deck, game);
   return noStoreJson(logged, { status: 201 });

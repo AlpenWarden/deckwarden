@@ -16,7 +16,8 @@
  *   leader, so no second box ever shows.
  * - **What's stored** is each leader's external key off the suggest row
  *   (Magic: the Scryfall oracle id; One Piece: the printed id) — an entry
- *   of one or two per opponent. The route checks the shape only.
+ *   of one or two per opponent. The route checks the shape, then looks up
+ *   every key new to the game (LATER row 198): one that names no card is refused.
  * - **The chip names the card the way the game tells cards apart**: where
  *   the adapter surfaces a printed id (`showKey` — One Piece's 17 printed
  *   Enels), the chip reads "Enel (OP15-058)", the import format; Magic's

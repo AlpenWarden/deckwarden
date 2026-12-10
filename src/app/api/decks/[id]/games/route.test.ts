@@ -457,7 +457,16 @@ describe("POST — the list the game was played with (one transaction)", () => {
   });
 
   it("the date defaults to the server's UTC today; the details ride along", async () => {
-    answers = [[deckRow()], [[DECK]], liveRows(LIVE), [[7, HASH, null]], [[40]], [gameRow()]];
+    // deck · the opponents' keys, each naming a card (LATER row 198) · lock · …
+    answers = [
+      [deckRow()],
+      [[U(5)], [U(6)], [U(7)]],
+      [[DECK]],
+      liveRows(LIVE),
+      [[7, HASH, null]],
+      [[40]],
+      [gameRow()],
+    ];
     const before = new Date().toISOString().slice(0, 10);
     await POST(
       req("POST", {
@@ -479,6 +488,116 @@ describe("POST — the list the game was played with (one transaction)", () => {
     expect(inserted(game, "seat")).toBe(2);
     expect(inserted(game, "notes")).toBe("gg");
     expect(JSON.parse(String(inserted(game, "opponents")))).toEqual([[U(5)], [U(6), U(7)]]);
+  });
+});
+
+describe("POST — an opponent's key names a card (LATER row 198)", () => {
+  const ATRAXA = "d0d33d52-3d28-4635-b985-51e126289259";
+  const KRAUM = "0d7b2b7d-2f2c-4d1c-9c8f-4b2a8f9f2e11";
+  const NOBODY = "1111aaaa-2222-4333-8444-555566667777";
+  const isLookup = (s: Statement) => s.sql.includes('from "card_identities"');
+
+  it("a key that names no card is a 400 that writes nothing — one lookup, in the deck's game", async () => {
+    // deck · the lookup (NOBODY has no row)
+    answers = [[deckRow()], [[ATRAXA], [KRAUM]]];
+    const res = await POST(
+      req("POST", {
+        result: "win",
+        podSize: 4,
+        opponents: [[ATRAXA], [KRAUM, NOBODY], [ATRAXA]],
+      }),
+      ctx,
+    );
+    expect(res.status).toBe(400);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    // The refusal a key of the wrong shape gets, pointing at the key's place.
+    expect(await res.json()).toEqual({
+      error: "Invalid body",
+      issues: [{ code: "custom", path: ["opponents", 1, 1], message: "Unknown card" }],
+    });
+    // Nothing past the lookup: no lock, no snapshot, no game.
+    expect(statements).toHaveLength(2);
+    const lookup = statements[1];
+    // Any card of the game: no leader, removed or preview condition (the
+    // dialog's second box offers every card, and a pair's second may be
+    // left standing alone).
+    expect(lookup.sql).toBe(
+      'select "external_key" from "card_identities" where ("card_identities"."game_id" = $1 and "card_identities"."external_key" in ($2, $3, $4))',
+    );
+    // Each key once, however many opponents name it.
+    expect(lookup.params).toEqual([GAME_ID.mtg, ATRAXA, KRAUM, NOBODY]);
+  });
+
+  it("the same words as a key of the wrong shape", async () => {
+    answers = [[deckRow()]];
+    const shape = await POST(
+      req("POST", { result: "win", podSize: 4, opponents: [["not a key!"]] }),
+      ctx,
+    );
+    answers = [[deckRow()], []];
+    const unknown = await POST(
+      req("POST", { result: "win", podSize: 4, opponents: [[NOBODY]] }),
+      ctx,
+    );
+    expect(shape.status).toBe(400);
+    expect(unknown.status).toBe(400);
+    expect((await unknown.json()).error).toBe((await shape.json()).error);
+  });
+
+  it("known keys log the game — the lookup after the free refusals, before the lock", async () => {
+    // deck · the lookup · lock · live · versions · first? · game
+    answers = [
+      [deckRow()],
+      [[KRAUM], [ATRAXA]],
+      [[DECK]],
+      liveRows(LIVE),
+      [[7, HASH, null]],
+      [[40]],
+      [gameRow({ opponents: [[ATRAXA], [KRAUM]] })],
+    ];
+    const res = await POST(
+      req("POST", { result: "win", podSize: 4, opponents: [[ATRAXA], [KRAUM]] }),
+      ctx,
+    );
+    expect(res.status).toBe(201);
+    expect(statements.findIndex(isLookup)).toBe(1);
+    expect(statements[2].sql).toMatch(/for update$/);
+    expect(JSON.parse(String(inserted(inserts("deck_games")[0], "opponents")))).toEqual([
+      [ATRAXA],
+      [KRAUM],
+    ]);
+
+    // A refusal that costs nothing answers first: too many opponents for the
+    // table, one of them unknown — the adapter's check, and no lookup.
+    statements = [];
+    answers = [[deckRow()]];
+    const crowded = await POST(
+      req("POST", { result: "win", podSize: 2, opponents: [[ATRAXA], [NOBODY]] }),
+      ctx,
+    );
+    expect(crowded.status).toBe(400);
+    expect((await crowded.json()).error).toBe("At most 1 opponent at a 2-player table");
+    expect(statements.some(isLookup)).toBe(false);
+  });
+
+  it("no opponents, no lookup; a One Piece deck asks about One Piece cards", async () => {
+    for (const opponents of [undefined, null, []]) {
+      statements = [];
+      answers = [[deckRow()], [[DECK]], liveRows(LIVE), [[7, HASH, null]], [[40]], [gameRow()]];
+      const res = await POST(req("POST", { result: "win", podSize: 4, opponents }), ctx);
+      expect(res.status, JSON.stringify(opponents)).toBe(201);
+      expect(statements.some(isLookup)).toBe(false);
+    }
+    statements = [];
+    const op = { gameId: GAME_ID.optcg, formatId: FORMAT_ID.optcgStandard };
+    answers = [[deckRow(op)], []];
+    const res = await POST(
+      req("POST", { result: "win", podSize: 2, opponents: [["OP99-999"]] }),
+      ctx,
+    );
+    expect(res.status).toBe(400);
+    expect(statements[1].params).toEqual([GAME_ID.optcg, "OP99-999"]);
+    expect(inserts("deck_games")).toEqual([]);
   });
 });
 

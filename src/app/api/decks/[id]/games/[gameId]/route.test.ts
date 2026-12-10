@@ -198,6 +198,74 @@ describe("PATCH — the details, never the list", () => {
     expect(statements).toEqual([]);
   });
 
+  describe("an opponent's key names a card (LATER row 198)", () => {
+    const ATRAXA = "d0d33d52-3d28-4635-b985-51e126289259";
+    const KRAUM = "0d7b2b7d-2f2c-4d1c-9c8f-4b2a8f9f2e11";
+    const NOBODY = "1111aaaa-2222-4333-8444-555566667777";
+    const isLookup = (s: Statement) => s.sql.includes('from "card_identities"');
+    const isUpdate = (s: Statement) => s.sql.startsWith('update "deck_games"');
+
+    it("a new key that names no card is a 400 that updates nothing", async () => {
+      // deck · the game · the lookup (no row)
+      answers = [[deckRow()], [gameRow()], []];
+      const res = await PATCH(patch({ opponents: [[NOBODY]] }), ctx());
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: "Invalid body",
+        issues: [{ code: "custom", path: ["opponents", 0, 0], message: "Unknown card" }],
+      });
+      expect(statements).toHaveLength(3);
+      expect(statements[2].sql).toBe(
+        'select "external_key" from "card_identities" where ("card_identities"."game_id" = $1 and "card_identities"."external_key" in ($2))',
+      );
+      expect(statements[2].params).toEqual([GAME_ID.mtg, NOBODY]);
+      expect(statements.some(isUpdate)).toBe(false);
+    });
+
+    it("only keys new to the game are asked about — one it already holds is never looked up again", async () => {
+      // Stored with a key that names nothing (a scripted POST from before the
+      // lookup). Adding a real opponent beside it asks about the new key only.
+      const stored = gameRow({ opponents: [[NOBODY]] });
+      answers = [[deckRow()], [stored], [[KRAUM]], [gameRow({ opponents: [[NOBODY], [KRAUM]] })]];
+      const added = await PATCH(patch({ opponents: [[NOBODY], [KRAUM]] }), ctx());
+      expect(added.status).toBe(200);
+      expect(statements.filter(isLookup)).toHaveLength(1);
+      expect(statements[2].params).toEqual([GAME_ID.mtg, KRAUM]);
+      expect(statements[3].sql).toMatch(/^update "deck_games"/);
+
+      // Re-sending the stored opponents as they are: no lookup at all.
+      statements = [];
+      answers = [[deckRow()], [stored], [gameRow({ opponents: [[NOBODY]], result: "loss" })]];
+      const resent = await PATCH(patch({ result: "loss", opponents: [[NOBODY]] }), ctx());
+      expect(resent.status).toBe(200);
+      expect(statements.some(isLookup)).toBe(false);
+      expect(statements).toHaveLength(3);
+    });
+
+    it("a change that sends no opponents, or clears them, looks nothing up", async () => {
+      const stored = gameRow({ opponents: [[NOBODY], [ATRAXA]] });
+      for (const body of [{ result: "draw" }, { opponents: null }, { opponents: [] }]) {
+        statements = [];
+        answers = [[deckRow()], [stored], [gameRow()]];
+        const res = await PATCH(patch(body), ctx());
+        expect(res.status, JSON.stringify(body)).toBe(200);
+        expect(statements.some(isLookup)).toBe(false);
+      }
+    });
+
+    it("the adapter's checks answer before the lookup", async () => {
+      // Stored at a 4-player table; five opponents is one too many for it.
+      answers = [[deckRow()], [gameRow()]];
+      const res = await PATCH(
+        patch({ opponents: [[ATRAXA], [KRAUM], [NOBODY], [ATRAXA], [KRAUM]] }),
+        ctx(),
+      );
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe("At most 3 opponents at a 4-player table");
+      expect(statements.some(isLookup)).toBe(false);
+    });
+  });
+
   it("a game of another deck is 404", async () => {
     answers = [[deckRow()], []];
     expect((await PATCH(patch({ result: "draw" }), ctx())).status).toBe(404);
