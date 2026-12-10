@@ -244,6 +244,23 @@ export async function lockDeck(tx: Tx, deckId: string): Promise<boolean> {
 }
 
 /**
+ * lockDeck for the two writers that can change the command zone, the cards
+ * save and the restore (LATER row 415): the same row lock, answered with the
+ * leader_ids the row holds once the lock is granted, or null when the row is
+ * gone. A writer that waited here reads what the writer before it committed,
+ * where the ownership gate's read of the row is older than the lock. The hub
+ * refresh (lib/hub/paths.ts) compares against these.
+ */
+export async function lockDeckLeaders(tx: Tx, deckId: string): Promise<string[] | null> {
+  const rows = await tx
+    .select({ leaderIds: decks.leaderIds })
+    .from(decks)
+    .where(eq(decks.id, deckId))
+    .for("update");
+  return rows.length === 1 ? rows[0].leaderIds : null;
+}
+
+/**
  * Freeze `cards` as the deck's next version, stamped with its playable-list
  * hash — read with the deck's format (MAYBE-LIST: the hash leaves Maybe out),
  * which the version bump's own RETURNING hands back, so no writer passes it.
@@ -386,6 +403,12 @@ export type RestoreResult =
       count: number;
       printingsReset: number;
       cardsDropped: number;
+      /**
+       * The leader_ids the row held when this restore got its lock (LATER
+       * row 415), null if the row was gone: for the route's hub refresh,
+       * which leaves it off the wire.
+       */
+      previousLeaderIds: string[] | null;
     } & SavedDeckCards)
   | { ok: false; error: "not_found" }
   | { ok: false; error: "cap" }
@@ -398,7 +421,7 @@ export async function restoreVersion(
 ): Promise<RestoreResult> {
   const db = getDb();
   return db.transaction(async (tx) => {
-    await lockDeck(tx, deck.id);
+    const previousLeaderIds = await lockDeckLeaders(tx, deck.id);
     const target = await loadVersion(tx, deck.id, version);
     if (!target) return { ok: false, error: "not_found" } as const;
 
@@ -456,6 +479,7 @@ export async function restoreVersion(
       count: resolved.entries.length,
       printingsReset: resolved.printingsReset,
       cardsDropped: resolved.cardsDropped,
+      previousLeaderIds,
       ...saved,
     };
   });

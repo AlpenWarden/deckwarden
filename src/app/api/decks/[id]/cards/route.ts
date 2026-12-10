@@ -19,7 +19,9 @@
  * racing an autosave used to be able to commit a merged list (each writer's
  * delete sees only committed rows, so the second insert lands beside the
  * first's) or fail on the primary key; under the lock the later writer waits
- * and replaces the earlier one's list whole.
+ * and replaces the earlier one's list whole. The lock is lockDeckLeaders,
+ * which answers with the leaders the row holds once it is granted: the hub
+ * refresh compares the saved command zone against those (LATER row 415).
  *
  * Limiter order (S4, M1): the IP bucket, the ownership proof, then the
  * per-deck bucket — requireOwnedDeckWrite; the per-deck allowance is the
@@ -40,7 +42,7 @@ import { fetchLegalityMap } from "@/lib/decks/legality";
 import { requireOwnedDeckWrite } from "@/lib/decks/route-helpers";
 import { writeDeckCards } from "@/lib/decks/save-cards";
 import { toDeckSnapshot, toWireIssues } from "@/lib/decks/validation";
-import { lockDeck } from "@/lib/decks/versions";
+import { lockDeckLeaders } from "@/lib/decks/versions";
 import { getAdapter } from "@/lib/games/registry";
 import { revalidateCommandZoneChange } from "@/lib/hub/paths";
 import { RATE_LIMITS } from "@/lib/rate-limit";
@@ -189,13 +191,17 @@ export async function PUT(request: NextRequest, ctx: RouteContext<"/api/decks/[i
   // The write + denorms live in save-cards.ts (P3.6): version restore
   // replaces the list through the very same function. The deck row lock
   // first (S4, L7): a restore, fork or game log in flight finishes before
-  // this list lands, and this list lands whole.
-  const { leaderIds, ciMask, updatedAt } = await db.transaction(async (tx) => {
-    await lockDeck(tx, deck.id);
-    return writeDeckCards(tx, deck.id, entries, formatDef, ciMaskByCard);
+  // this list lands, and this list lands whole. The lock answers with the
+  // leaders the row holds at that moment (LATER row 415): `deck` is the
+  // gate's read, older than the lock, and a writer that committed in between
+  // may have moved the commander.
+  const { previousLeaderIds, leaderIds, ciMask, updatedAt } = await db.transaction(async (tx) => {
+    const lockedLeaderIds = await lockDeckLeaders(tx, deck.id);
+    const saved = await writeDeckCards(tx, deck.id, entries, formatDef, ciMaskByCard);
+    return { ...saved, previousLeaderIds: lockedLeaderIds ?? deck.leaderIds };
   });
   // A public deck's new commander: its former hub drops the tile (never throws).
-  await revalidateCommandZoneChange(deck, leaderIds);
+  await revalidateCommandZoneChange(deck, previousLeaderIds, leaderIds);
 
   return noStoreJson({ count: entries.length, leaderIds, ciMask, updatedAt, validation });
 }

@@ -2,7 +2,9 @@
 /**
  * revalidateCommandZoneChange (the 2026-11 security audit's run-2 hub
  * record): a public deck whose leader set changed marks the hubs of its old
- * and new commanders and never the sitemap; an unchanged set (order aside),
+ * and new commanders and never the sitemap (the old ones are an argument of
+ * their own, the leaders the writer read under its lock, LATER row 415: the
+ * route tests in api/decks/[id]/cards hold the race); an unchanged set (order aside),
  * an unlisted or private deck marks nothing and runs no statement; a failed
  * slug lookup is logged, never thrown. `next/cache` is mocked; the slug
  * lookup runs over the REAL drizzle builders and a fake postgres.js client.
@@ -46,8 +48,8 @@ vi.mock("next/cache", () => ({
 
 const { revalidateCommandZoneChange } = await import("./paths");
 
-function deck(visibility: string, leaderIds: string[], gameId: number = GAME_ID.mtg) {
-  return { gameId, visibility, leaderIds };
+function deck(visibility: string, gameId: number = GAME_ID.mtg) {
+  return { gameId, visibility };
 }
 
 beforeEach(() => {
@@ -58,34 +60,34 @@ beforeEach(() => {
 
 describe("revalidateCommandZoneChange", () => {
   it("a public deck's commander A → B: both hubs, not the sitemap", async () => {
-    const paths = await revalidateCommandZoneChange(deck("public", [A]), [B]);
+    const paths = await revalidateCommandZoneChange(deck("public"), [A], [B]);
     expect(revalidated.sort()).toEqual(["/c/commander-a", "/c/commander-b"]);
     expect(paths.sort()).toEqual(["/c/commander-a", "/c/commander-b"]);
     expect(revalidated).not.toContain("/sitemap.xml");
   });
 
   it("dropping one partner marks both the kept and the dropped commander's hub", async () => {
-    await revalidateCommandZoneChange(deck("public", [A, C]), [A]);
+    await revalidateCommandZoneChange(deck("public"), [A, C], [A]);
     expect(revalidated.sort()).toEqual(["/c/commander-a", "/c/partner-c"]);
   });
 
   it("an unchanged leader set, in any order: nothing marked, no statement", async () => {
-    await revalidateCommandZoneChange(deck("public", [A, C]), [C, A]);
-    await revalidateCommandZoneChange(deck("public", [A]), [A]);
+    await revalidateCommandZoneChange(deck("public"), [A, C], [C, A]);
+    await revalidateCommandZoneChange(deck("public"), [A], [A]);
     expect(revalidated).toEqual([]);
     expect(statements).toEqual([]);
   });
 
   it("an unlisted or private deck: nothing marked, no statement", async () => {
     for (const visibility of ["unlisted", "private"]) {
-      await revalidateCommandZoneChange(deck(visibility, [A]), [B]);
+      await revalidateCommandZoneChange(deck(visibility), [A], [B]);
     }
     expect(revalidated).toEqual([]);
     expect(statements).toEqual([]);
   });
 
   it("a One Piece deck: its /l/ hubs carry no shelf, so nothing is marked", async () => {
-    await revalidateCommandZoneChange(deck("public", [A], GAME_ID.optcg), [B]);
+    await revalidateCommandZoneChange(deck("public", GAME_ID.optcg), [A], [B]);
     expect(revalidated).toEqual([]);
     expect(statements).toEqual([]);
   });
@@ -93,7 +95,7 @@ describe("revalidateCommandZoneChange", () => {
   it("a failed slug lookup is logged, never thrown", async () => {
     failLookup = true;
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(revalidateCommandZoneChange(deck("public", [A]), [B])).resolves.toEqual([]);
+    await expect(revalidateCommandZoneChange(deck("public"), [A], [B])).resolves.toEqual([]);
     expect(error).toHaveBeenCalledOnce();
     expect(revalidated).toEqual([]);
     error.mockRestore();

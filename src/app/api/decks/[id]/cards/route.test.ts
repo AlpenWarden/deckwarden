@@ -18,6 +18,13 @@
  * writers no step to interleave between a write and its commit, so the wait
  * itself is what the race test now holds.)
  *
+ * The deck row's leader_ids are part of the model too (LATER row 415): a
+ * committed write puts its own on `deck`, the gate reads them when its
+ * statement is issued, and a lock that selects them answers with what is
+ * committed when the lock is granted. So two writers whose gates both read
+ * the row before the first commit disagree with the lock about the leaders,
+ * which is the race the hub refresh has to survive.
+ *
  * The writer's statement itself is pinned in src/lib/decks/save-cards.test.ts;
  * here it is one log line (`write`) whose place in each transaction, the
  * save's and the restore's, is what these tests hold.
@@ -51,6 +58,8 @@ interface Tx {
   name: string;
   deletes: Set<string>;
   inserts: Row[];
+  /** The leader_ids its writer statement stamps on the deck row, once it has run. */
+  leaderIds?: string[];
 }
 /** The fake's one printing that exists: an alternate printing of card 2. */
 const PRINTING = { id: U(21), cardId: U(2) };
@@ -61,6 +70,8 @@ let table = new Map<string, Row>();
 let log: string[] = [];
 /** The parameters of every card-writer statement, in the order they ran. */
 let writes: unknown[][] = [];
+/** The ids of every hub slug lookup (lib/hub/paths.ts), in the order they ran. */
+let slugLookups: unknown[][] = [];
 let txSerial = 0;
 const lock = { held: false, queue: [] as (() => void)[] };
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -171,6 +182,7 @@ function answer(sql: string, params: unknown[], tx: Tx | null, who: string): unk
   if (sql.startsWith('select "slug" from "card_identities"')) {
     // The hub refresh's slug lookup (lib/hub/paths.ts).
     log.push(`${who}:slugs`);
+    slugLookups.push(params);
     return (params as string[]).map((id) => [`slug-${id.slice(-2)}`]);
   }
   if (sql.includes('from "legalities"')) {
@@ -243,6 +255,8 @@ function answer(sql: string, params: unknown[], tx: Tx | null, who: string): unk
     // the three denorms and the deck id.
     log.push(`${who}:write`);
     writes.push(params);
+    // leader_ids travels as an array literal, fourth from the end.
+    tx!.leaderIds = String(params.at(-4)).match(/[0-9a-f-]{36}/g) ?? [];
     const submitted = new Map<string, Row>();
     for (let i = 0; i < params.length - 8; i += 6) {
       const [zone, cardId, qty, printingId, tags] = params.slice(i, i + 5) as [
@@ -281,7 +295,8 @@ function makeClient(tx: Tx | null) {
         log.push(`${who}:lock-wait`);
         const held = acquire().then(() => {
           log.push(`${who}:lock-held`);
-          return [[params[0]]];
+          // A lock that reads the row's leaders gets the committed ones of this moment.
+          return [sql.startsWith('select "leader_ids"') ? [deck.leaderIds] : [params[0]]];
         });
         return {
           values: async () => {
@@ -307,6 +322,7 @@ function makeClient(tx: Tx | null) {
       const result = await fn(makeClient(t));
       for (const key of t.deletes) table.delete(key);
       for (const row of t.inserts) table.set(`${row.zone}|${row.cardId}`, row);
+      if (t.leaderIds) deck.leaderIds = t.leaderIds;
       log.push(`${t.name}:commit`);
       release();
       return result;
@@ -364,6 +380,7 @@ beforeEach(() => {
   ]);
   log = [];
   writes = [];
+  slugLookups = [];
   txSerial = 0;
   lock.held = false;
   lock.queue = [];
@@ -696,5 +713,66 @@ describe("the former commander's hub (the 2026-11 audit's run-2 hub record)", ()
     expect((await restore(2)).status).toBe(200);
     expect(revalidated).toEqual([]);
     expect(log).not.toContain("route:slugs");
+  });
+
+  /** Where each ownership gate read the deck row, as positions in the log. */
+  const gateReads = () => log.flatMap((line, i) => (line === "route:deck" ? [i] : []));
+
+  it("two saves racing a commander change: the later one compares against the leaders it found under the lock, so the hub the earlier save moved the deck to is marked (LATER row 415)", async () => {
+    const TO_SIX = [
+      { cardId: U(6), zone: "commander", qty: 1 },
+      { cardId: U(2), zone: "main", qty: 2 },
+    ];
+    const [toFive, toSix] = await Promise.all([
+      put({ ip: OWNER_IP, token: TOKEN, body: { cards: SWAP } }),
+      put({ ip: OWNER_IP, token: TOKEN, body: { cards: TO_SIX } }),
+    ]);
+    expect(toFive.status).toBe(200);
+    expect(toSix.status).toBe(200);
+    // The race: both gates read commander 1 before the first commit, and the
+    // second writer got the lock only after it.
+    expect(gateReads()).toHaveLength(2);
+    expect(gateReads()[1]).toBeLessThan(log.indexOf("tx1:commit"));
+    expect(log.indexOf("tx2:lock-held")).toBeGreaterThan(log.indexOf("tx1:commit"));
+
+    const first = String(writes[0].at(-4)).includes(U(5)) ? U(5) : U(6);
+    const second = first === U(5) ? U(6) : U(5);
+    // The earlier save: commander 1's hub and its own. The later one: the
+    // hub the deck had just moved to, and its own. Compared against the
+    // gate's row it would name commander 1 again and leave `first` listing
+    // a deck that has left it.
+    expect(slugLookups).toEqual([
+      [U(1), first],
+      [first, second],
+    ]);
+    expect(revalidated.slice(-2).sort()).toEqual(["/c/slug-05", "/c/slug-06"]);
+  });
+
+  it("a restore that lands behind a save's commander change marks the hub that save moved the deck to, though its own gate saw the commander it restores (LATER row 415)", async () => {
+    const save = put({ ip: OWNER_IP, token: TOKEN, body: { cards: SWAP } });
+    // Start the restore once the save is past its gate: it still reads the
+    // deck row before the save commits, and reaches the lock behind it.
+    while (!log.includes("route:cards")) await tick();
+    const [saved, restored] = await Promise.all([save, restore(2)]);
+    expect(saved.status).toBe(200);
+    expect(restored.status).toBe(200);
+    expect(gateReads()).toHaveLength(2);
+    expect(gateReads()[1]).toBeLessThan(log.indexOf("tx1:commit"));
+    expect(log.indexOf("tx2:lock-held")).toBeGreaterThan(log.indexOf("tx1:commit"));
+    // tx1 is the save, tx2 the restore.
+    expect(log).toContain("tx2:version");
+
+    // The gate saw commander 1 and version 2 restores commander 1: compared
+    // against the gate's row nothing changed, and commander 5's hub would
+    // keep the tile. Under the lock the deck was on commander 5.
+    expect(slugLookups).toEqual([
+      [U(1), U(5)],
+      [U(5), U(1)],
+    ]);
+    expect(revalidated.slice(-2).sort()).toEqual(["/c/slug-01", "/c/slug-05"]);
+    // What the lock read is the route's own business, never the wire's.
+    const body = await restored.json();
+    expect(body).toMatchObject({ ok: true, restoredVersion: 2, leaderIds: [U(1)] });
+    expect(body).not.toHaveProperty("previousLeaderIds");
   });
 });

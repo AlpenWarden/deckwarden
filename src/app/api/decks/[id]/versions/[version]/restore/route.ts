@@ -59,7 +59,14 @@ export async function POST(
         );
     }
   }
-  // The cards save's refresh: a restored commander can move a public deck's hub.
-  await revalidateCommandZoneChange(access.deck, result.leaderIds);
-  return noStoreJson(result);
+  // The cards save's refresh: a restored commander can move a public deck's
+  // hub. Compared against the leaders the restore read under its lock (LATER
+  // row 415), which stay off the wire; `access.deck` is the gate's older read.
+  const { previousLeaderIds, ...restored } = result;
+  await revalidateCommandZoneChange(
+    access.deck,
+    previousLeaderIds ?? access.deck.leaderIds,
+    restored.leaderIds,
+  );
+  return noStoreJson(restored);
 }

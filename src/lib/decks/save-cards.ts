@@ -36,7 +36,7 @@
  * where it lies, and an updated one moves only when its page has no room.
  *
  * Runs inside the caller's transaction and under the caller's deck row lock
- * (lockDeck, or the ingest's own write of the row): the difference is the
+ * (lockDeckLeaders, or the ingest's own write of the row): the difference is the
  * list's only while no other writer of this deck can commit. Callers own
  * validation (cardListIssues, card/printing existence) before calling. One
  * check stays here because the old INSERT made it for free: a list naming a

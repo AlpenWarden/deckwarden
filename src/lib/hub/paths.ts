@@ -51,13 +51,21 @@ export async function revalidateDeckListings(decks: readonly DeckListingRef[]): 
  * (the 2026-11 security audit's run-2 hub record). The sitemap holds no
  * commander, so it is left alone. Nothing for a deck that isn't public or
  * whose leader set (order aside) didn't change — an ordinary autosave.
+ *
+ * `previousLeaderIds` are the leaders the writer read under its deck row
+ * lock (lockDeckLeaders), never the ownership gate's: the gate reads the row
+ * before the lock, so of two writers changing the commander at once the
+ * later one would compare against a set the earlier one had already
+ * replaced, and the hub the deck had just moved to would keep its tile
+ * (LATER row 415).
  */
 export async function revalidateCommandZoneChange(
-  deck: DeckListingRef & { visibility: string },
+  deck: { gameId: number; visibility: string },
+  previousLeaderIds: readonly string[],
   savedLeaderIds: readonly string[],
 ): Promise<string[]> {
   if (deck.visibility !== "public") return [];
-  const before = new Set(deck.leaderIds);
+  const before = new Set(previousLeaderIds);
   const after = new Set(savedLeaderIds);
   if (before.size === after.size && [...after].every((id) => before.has(id))) return [];
   return revalidatePaths([{ gameId: deck.gameId, leaderIds: [...before, ...after] }], []);

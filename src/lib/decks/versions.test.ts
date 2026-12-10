@@ -38,6 +38,7 @@ const {
   deleteVersion,
   frozenCount,
   insertVersion,
+  lockDeckLeaders,
   MAX_PLAYED_SNAPSHOTS_PER_DECK,
   MAX_VERSIONS_PER_DECK,
   parseFrozenCards,
@@ -170,6 +171,30 @@ describe("deleteVersion — never a version a logged game was played with (Y9a)"
     statements = [];
     answers = [[[DECK]], [], []];
     await expect(deleteVersion(DECK, 4)).resolves.toBe("not_found");
+  });
+});
+
+describe("lockDeckLeaders — the row lock that also reads the command zone (LATER row 415)", () => {
+  const DECK = "33333333-3333-4333-8333-333333333333";
+
+  it("one statement: the row's leader_ids, FOR UPDATE", async () => {
+    answers = [[[[U(5), U(6)]]]];
+    await expect(fakeDb.transaction((tx) => lockDeckLeaders(tx, DECK))).resolves.toEqual([
+      U(5),
+      U(6),
+    ]);
+    expect(statements).toEqual([
+      {
+        sql: 'select "leader_ids" from "decks" where "decks"."id" = $1 for update',
+        params: [DECK],
+      },
+    ]);
+  });
+
+  it("a deck with no commander answers an empty list; a row that is gone answers null", async () => {
+    answers = [[[[]]], []];
+    await expect(fakeDb.transaction((tx) => lockDeckLeaders(tx, DECK))).resolves.toEqual([]);
+    await expect(fakeDb.transaction((tx) => lockDeckLeaders(tx, DECK))).resolves.toBeNull();
   });
 });
 
