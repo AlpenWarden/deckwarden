@@ -10,6 +10,7 @@
  * jsdom has no layout and no 3D: the turn itself is read in a browser.
  */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MD_QUERY } from "@/components/editor/use-tier";
@@ -527,5 +528,150 @@ describe("deep links", () => {
     expect(rowButton(/Commander Masters/).getAttribute("aria-pressed")).toBe("true");
     await act(async () => {}); // drain the resolve → no late re-pin either
     expect(rowButton(/Commander Masters/).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+// LATER row 88: a card with more printings than the API's cap (the basic
+// lands) keeps its oldest printings outside both the inline rows and the
+// capped tail, and every older set's tile links one of them.
+describe("deep links past the capped tail (LATER row 88)", () => {
+  const LIST = `/api/cards/${uuid(99)}/printings`;
+  const alpha = printing(260, {
+    setCode: "lea",
+    setName: "Limited Edition Alpha",
+    collectorNumber: "294",
+    rarity: "common",
+    year: 1993,
+  });
+  const lookupUrl = (id: string) => `${LIST}?id=${id}`;
+
+  /** The capped tail answers one more row and says it is truncated; `lookup` answers `?id=`. */
+  function stubApi(lookup: (url: string) => unknown) {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === LIST) {
+        return {
+          ok: true,
+          json: async () => ({ printings: [printing(4)], total: 300, truncated: true }),
+        };
+      }
+      return lookup(url);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+  const asked = (fetchMock: ReturnType<typeof stubApi>) => fetchMock.mock.calls.map((c) => c[0]);
+
+  it("a printing the capped tail does not hold is looked up by id, pinned and shown", async () => {
+    const fetchMock = stubApi(async () => ({ ok: true, json: async () => ({ printing: alpha }) }));
+    window.history.replaceState(null, "", `/cards/abc?printing=${alpha.id}`);
+    renderGallery({ total: 300 });
+
+    await screen.findByText("Showing Limited Edition Alpha #294");
+    // The tail first, as before; then the one printing, once.
+    expect(asked(fetchMock)).toEqual([LIST, lookupUrl(alpha.id)]);
+    expect(rowButton(/Limited Edition Alpha/).getAttribute("aria-pressed")).toBe("true");
+    expect(rowButton(/Limited Edition Alpha/).textContent).toContain("Shown");
+    expect(rowButton(/Commander Masters/).getAttribute("aria-pressed")).toBe("false");
+    // The hero: its caption, Reset, and the picture derived from the id.
+    expect(screen.getByText("LEA #294 · Common (1993)")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reset to default" })).toBeTruthy();
+    const hero = document.querySelector('img[fetchpriority="high"]')!;
+    expect(hero.getAttribute("src")).toContain(`/normal/front/0/0/${alpha.id}.jpg`);
+    // Last in the table, after the capped window it is older than; the note counts it.
+    const rows = screen.getAllByRole("row");
+    expect(rows).toHaveLength(6); // header + 3 inline + 1 tail + the one looked up
+    expect(rows[5].textContent).toContain("Limited Edition Alpha");
+    expect(screen.getByText("Showing 5 of 300 printings, newest first")).toBeTruthy();
+    // The address still names it: a reload reproduces the view.
+    expect(window.location.search).toBe(`?printing=${alpha.id}`);
+  });
+
+  it("Reset goes back to the default and the looked-up row stays a row that can be pinned again", async () => {
+    const fetchMock = stubApi(async () => ({ ok: true, json: async () => ({ printing: alpha }) }));
+    window.history.replaceState(null, "", `/cards/abc?printing=${alpha.id}`);
+    renderGallery({ total: 300 });
+    await screen.findByText("Showing Limited Edition Alpha #294");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset to default" }));
+    expect(window.location.search).toBe("");
+    expect(rowButton(/Commander Masters/).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(rowButton(/Limited Edition Alpha/));
+    expect(window.location.search).toBe(`?printing=${alpha.id}`);
+    expect(rowButton(/Limited Edition Alpha/).getAttribute("aria-pressed")).toBe("true");
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledTimes(2); // nothing asked again
+  });
+
+  it.each([
+    ["a 404 (another card's printing, or none)", async () => ({ ok: false, status: 404 })],
+    [
+      "a different printing than the one asked for",
+      async () => ({ ok: true, json: async () => ({ printing: printing(261) }) }),
+    ],
+    ["a body with no printing", async () => ({ ok: true, json: async () => ({}) })],
+    [
+      "a failed request",
+      async () => {
+        throw new Error("offline");
+      },
+    ],
+  ])("%s changes nothing: the default stays, and it is asked once", async (_name, lookup) => {
+    const fetchMock = stubApi(lookup);
+    const unknown = uuid(77);
+    window.history.replaceState(null, "", `/cards/abc?printing=${unknown}`);
+    renderGallery({ total: 300 });
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await act(async () => {}); // drain the answer: no late re-pin, no retry
+    await act(async () => {});
+    expect(asked(fetchMock)).toEqual([LIST, lookupUrl(unknown)]);
+    expect(rowButton(/Commander Masters/).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Reset to default" })).toBeNull();
+    expect(screen.getAllByRole("row")).toHaveLength(5); // header + 3 inline + 1 tail
+    expect(screen.getByText("Default")).toBeTruthy();
+  });
+
+  it("a printing the capped tail holds is pinned from it: no lookup", async () => {
+    const fetchMock = stubApi(async () => ({ ok: false, status: 500 }));
+    window.history.replaceState(null, "", `/cards/abc?printing=${uuid(4)}`);
+    renderGallery({ total: 300 });
+
+    await screen.findByText("Showing Set 4 #400");
+    expect(asked(fetchMock)).toEqual([LIST]);
+    expect(rowButton(/Set 4/).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a tail that failed asks for nothing more", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: false, json: async () => ({}) }));
+    vi.stubGlobal("fetch", fetchMock);
+    window.history.replaceState(null, "", `/cards/abc?printing=${alpha.id}`);
+    renderGallery({ total: 300 });
+
+    await screen.findByText("Couldn’t load. Try again");
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(rowButton(/Commander Masters/).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("survives StrictMode's double effects: one tail request, one lookup", async () => {
+    const fetchMock = stubApi(async () => ({ ok: true, json: async () => ({ printing: alpha }) }));
+    window.history.replaceState(null, "", `/cards/abc?printing=${alpha.id}`);
+    render(
+      <StrictMode>
+        <PrintingsGallery
+          cardId={uuid(99)}
+          cardName="Forest"
+          gameCode="mtg"
+          printings={ROWS}
+          total={300}
+        >
+          <PrintingsHero />
+          <PrintingsTable />
+        </PrintingsGallery>
+      </StrictMode>,
+    );
+    await screen.findByText("Showing Limited Edition Alpha #294");
+    expect(asked(fetchMock)).toEqual([LIST, lookupUrl(alpha.id)]);
+    expect(rowButton(/Limited Edition Alpha/).getAttribute("aria-pressed")).toBe("true");
   });
 });

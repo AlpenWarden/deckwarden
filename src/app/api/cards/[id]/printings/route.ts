@@ -18,6 +18,21 @@
  * within the hour). 400s carry no cache header. No rate limit: a GET bounded
  * by real card ids costing two indexed reads, with no upstream call behind
  * it, is not the resolve route's shape.
+ *
+ * `?id=<printing id>` answers ONE printing instead, `{ printing }` (LATER
+ * row 88): the cap keeps a basic land's oldest printings out of the list for
+ * good, and every older set's tile deep-links one of them, so the gallery
+ * asks for the one row the capped list did not hold. A request without `id`
+ * is the list, exactly as before. Order of business with it: the two ids are
+ * validated (400) → the card as above (404) → the printing by its primary
+ * key, and only as this card's and not removed, so another card's printing
+ * id is "Printing not found for this card" (404, the art route's words) and
+ * never a row. Caching intent: the same as the list's, for the same reason
+ * (the hit an hour at the edge with a day of stale-while-revalidate, the
+ * miss under the miss cache so a printing that arrives at the next nightly
+ * heals within the hour); the query string is part of the CDN's key, so a
+ * lookup and the list never answer for each other. Still no rate limit: the
+ * card's read and one primary-key read, nothing upstream.
  */
 import { and, count, eq, sql } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
@@ -29,15 +44,24 @@ import { API_PRINTINGS_CAP, toGalleryPrinting } from "@/lib/cards/printings";
 export const dynamic = "force-dynamic";
 
 const PARAMS = z.object({ id: z.uuid() });
+/** Present = the one-printing lookup; any other query key is ignored, as it always was. */
+const QUERY = z.object({ id: z.uuid().optional() });
 
 const HIT_CACHE = { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" };
 const MISS_CACHE = { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=3600" };
 
-export async function GET(_request: NextRequest, ctx: RouteContext<"/api/cards/[id]/printings">) {
+export async function GET(request: NextRequest, ctx: RouteContext<"/api/cards/[id]/printings">) {
   const params = PARAMS.safeParse(await ctx.params);
   if (!params.success) {
     return NextResponse.json(
       { error: "Invalid card id", issues: params.error.issues },
+      { status: 400 },
+    );
+  }
+  const query = QUERY.safeParse({ id: request.nextUrl.searchParams.get("id") ?? undefined });
+  if (!query.success) {
+    return NextResponse.json(
+      { error: "Invalid printing id", issues: query.error.issues },
       { status: 400 },
     );
   }
@@ -57,20 +81,39 @@ export async function GET(_request: NextRequest, ctx: RouteContext<"/api/cards/[
     eq(cardPrintings.cardIdentityId, card.id),
     eq(cardPrintings.isRemoved, false),
   );
+  const columns = {
+    id: cardPrintings.id,
+    setCode: sets.code,
+    setName: sets.name,
+    collectorNumber: cardPrintings.collectorNumber,
+    rarity: cardPrintings.rarity,
+    releasedAt: cardPrintings.releasedAt,
+    isDefault: cardPrintings.isDefault,
+    hasBack: cardPrintings.hasBack,
+    prices: cardPrintings.prices,
+    imageOverride: cardPrintings.imageOverride,
+  };
+
+  // The one-printing lookup (LATER row 88): this card's, not removed, or 404.
+  if (query.data.id) {
+    const [row] = await db
+      .select(columns)
+      .from(cardPrintings)
+      .innerJoin(sets, eq(sets.id, cardPrintings.setId))
+      .where(and(eq(cardPrintings.id, query.data.id), notRemoved))
+      .limit(1);
+    if (!row) {
+      return NextResponse.json(
+        { error: "Printing not found for this card" },
+        { status: 404, headers: MISS_CACHE },
+      );
+    }
+    return NextResponse.json({ printing: toGalleryPrinting(row) }, { headers: HIT_CACHE });
+  }
+
   const [rows, [{ total }]] = await Promise.all([
     db
-      .select({
-        id: cardPrintings.id,
-        setCode: sets.code,
-        setName: sets.name,
-        collectorNumber: cardPrintings.collectorNumber,
-        rarity: cardPrintings.rarity,
-        releasedAt: cardPrintings.releasedAt,
-        isDefault: cardPrintings.isDefault,
-        hasBack: cardPrintings.hasBack,
-        prices: cardPrintings.prices,
-        imageOverride: cardPrintings.imageOverride,
-      })
+      .select(columns)
       .from(cardPrintings)
       .innerJoin(sets, eq(sets.id, cardPrintings.setId))
       .where(notRemoved)

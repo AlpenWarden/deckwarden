@@ -33,9 +33,13 @@
  *
  * Payload: the page inlines ≤ INLINE_PRINTINGS_MAX slim rows; "Show all"
  * fetches the capped tail from /api/cards/[id]/printings, which also
- * resolves deep links to printings beyond the inline hundred. Deep links to
- * ids the card doesn't own resolve to nothing and change nothing (the W4
- * crafted-link stance).
+ * resolves deep links to printings beyond the inline hundred. A deep link
+ * the capped tail does not hold either (LATER row 88: only a card with more
+ * printings than the cap, the basic lands, whose oldest printings every
+ * older set's tile links) is asked for by id, once, after the tail, and
+ * joins the rows last, where its age puts it. Deep links to ids the card
+ * doesn't own resolve to nothing and change nothing (the W4 crafted-link
+ * stance).
  */
 import { ArrowUpRightIcon, RotateCcwIcon } from "lucide-react";
 import {
@@ -88,6 +92,11 @@ interface PrintingsResponse {
   printings: GalleryPrinting[];
   total: number;
   truncated: boolean;
+}
+
+/** The API's answer to `?id=`: the one printing, when it is this card's. */
+interface PrintingLookupResponse {
+  printing?: GalleryPrinting;
 }
 
 /** What the hero currently renders; lags the selection by one image decode. */
@@ -181,6 +190,8 @@ export function PrintingsGallery({
   );
 
   const [extraRows, setExtraRows] = useState<GalleryPrinting[] | null>(null);
+  // Printings a deep link named that the capped tail does not hold (row 88).
+  const [linkedRows, setLinkedRows] = useState<GalleryPrinting[]>([]);
   const [apiMeta, setApiMeta] = useState<{ total: number; truncated: boolean } | null>(null);
   const [tailStatus, setTailStatus] = useState<TailStatus>("idle");
   const [drawerRow, setDrawerRow] = useState<GalleryPrinting | null>(null);
@@ -194,12 +205,19 @@ export function PrintingsGallery({
 
   // The tail appended after the inline rows keeps "default first, then newest
   // first" intact — the API is newest-first and everything new is older than
-  // the inline hundred.
+  // the inline hundred. A looked-up printing goes last for the same reason:
+  // it is one the newest-first capped window did not reach.
   const rows = useMemo(() => {
     if (!extraRows) return printings;
     const seen = new Set(printings.map((p) => p.id));
-    return [...printings, ...extraRows.filter((p) => !seen.has(p.id))];
-  }, [printings, extraRows]);
+    const merged = [...printings];
+    for (const p of [...extraRows, ...linkedRows]) {
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      merged.push(p);
+    }
+    return merged;
+  }, [printings, extraRows, linkedRows]);
   const rowsById = useMemo(() => new Map(rows.map((p) => [p.id, p])), [rows]);
 
   const urlId = usePrintingParam();
@@ -280,6 +298,30 @@ export function PrintingsGallery({
     const t = setTimeout(loadAll, 0);
     return () => clearTimeout(t);
   }, [urlId, rowsById, tailStatus, loadAll]);
+
+  // A deep link the capped tail does not hold either (LATER row 88): ask for
+  // that one printing by id. Only after a tail that said it was truncated: a
+  // whole list that lacks the id has already answered "not this card's", and
+  // a printing the tail holds is pinned from it as before. Once per id (the
+  // ref is the guard, so StrictMode's second effect and a re-render ask
+  // nothing), and no cleanup cancels the answer: a row that lands after the
+  // reader moved on is still this card's printing. The API answers only this
+  // card's printings (404 otherwise), and a row is kept only under the id
+  // asked for, so any other answer leaves the default where it is.
+  const lookedUpRef = useRef(new Set<string>());
+  const tailTruncated = tailStatus === "done" && (apiMeta?.truncated ?? false);
+  useEffect(() => {
+    if (!urlId || !tailTruncated || rowsById.has(urlId)) return;
+    if (lookedUpRef.current.has(urlId)) return;
+    lookedUpRef.current.add(urlId);
+    void fetch(`/api/cards/${cardId}/printings?id=${urlId}`)
+      .then((res) => (res.ok ? (res.json() as Promise<PrintingLookupResponse>) : null))
+      .then((data) => {
+        const row = data?.printing;
+        if (row?.id === urlId) setLinkedRows((prev) => [...prev, row]);
+      })
+      .catch(() => {});
+  }, [urlId, tailTruncated, rowsById, cardId]);
 
   const pin = useCallback(
     (id: string) => {
