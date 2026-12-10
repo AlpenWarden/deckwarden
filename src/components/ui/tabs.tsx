@@ -55,9 +55,12 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
       data-slot="tabs-trigger"
       className={cn(
         "relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-all hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 aria-disabled:pointer-events-none aria-disabled:opacity-50 dark:hover:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        "data-active:bg-background data-active:text-foreground dark:data-active:border-input dark:data-active:bg-input/30 dark:data-active:text-foreground",
+        // No edge of its own on the active state (LATER row 584): the registry's
+        // dark edge here was the input line U1 replaced, and the one list
+        // variant left (TRIM-T1) made it transparent anyway.
+        "data-active:bg-background data-active:text-foreground dark:data-active:bg-input/30 dark:data-active:text-foreground",
         "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-5px] group-data-horizontal/tabs:after:h-0.5",
-        "group-data-[variant=indicator]/tabs-list:z-10 group-data-[variant=indicator]/tabs-list:bg-transparent group-data-[variant=indicator]/tabs-list:after:hidden group-data-[variant=indicator]/tabs-list:data-active:bg-transparent group-data-[variant=indicator]/tabs-list:data-active:shadow-none dark:group-data-[variant=indicator]/tabs-list:data-active:border-transparent dark:group-data-[variant=indicator]/tabs-list:data-active:bg-transparent",
+        "group-data-[variant=indicator]/tabs-list:z-10 group-data-[variant=indicator]/tabs-list:bg-transparent group-data-[variant=indicator]/tabs-list:after:hidden group-data-[variant=indicator]/tabs-list:data-active:bg-transparent group-data-[variant=indicator]/tabs-list:data-active:shadow-none dark:group-data-[variant=indicator]/tabs-list:data-active:bg-transparent",
         className,
       )}
       {...props}

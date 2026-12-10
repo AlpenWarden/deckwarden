@@ -24,6 +24,11 @@ export function normalizeCardName(name: string): string {
       // 16,000 spaces in a hub's ?q= cost 400 ms of request-thread CPU — the
       // 2026-10-30 security audit). The output is the same (checked on 6 M strings).
       .replace(/\/\//g, " ")
+      // U+0000 reads as a space (LATER row 363): Postgres refuses it in a text
+      // parameter (SQLSTATE 22021), so a `%00` in a search box's address was a
+      // 500. No stored name holds one, so no stored value moves and no
+      // re-ingest is owed.
+      .replaceAll("\u0000", " ")
       .replace(/\s+/g, " ")
       .trim()
   );

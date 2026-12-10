@@ -75,7 +75,10 @@ import { groupDeckEntries, type DeckGroup } from "@/lib/decks/view-model";
 import type { GameAdapter } from "@/lib/games/types";
 
 /** What a row shows of its card. */
-type RowCard = Pick<EditorCard, "name" | "image" | "primaryType" | "costValue" | "cheapestUsd">;
+type RowCard = Pick<
+  EditorCard,
+  "name" | "externalKey" | "image" | "primaryType" | "costValue" | "cheapestUsd"
+>;
 type RowEntry = { cardId: string; qty: number; tags: string[] };
 type RowGroup = DeckGroup<RowEntry, RowCard>;
 
@@ -88,6 +91,7 @@ type Load =
 /** A card of the box the precon's own list can't name. */
 const UNKNOWN: RowCard = {
   name: PRECON_COPY.unknownCard,
+  externalKey: "",
   image: null,
   primaryType: null,
   costValue: null,

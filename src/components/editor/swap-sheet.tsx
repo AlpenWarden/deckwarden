@@ -201,9 +201,7 @@ export function SwapInSheet({
 
         {plan.partner ? (
           <section aria-label="Suggested cut" data-slot="swap-partner" className="space-y-1">
-            <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-              Suggested cut
-            </h3>
+            <h3 className="text-muted-foreground type-eyebrow">Suggested cut</h3>
             <ul>
               <PartnerRow {...rowProps} option={plan.partner} primary buttonRef={partnerRef} />
             </ul>

@@ -62,10 +62,10 @@ describe("theme tokens ↔ globals.css", () => {
     expect(css).toMatch(/:root\s*\{\s*--accent-game: var\(--brand\);\s*\}/);
   });
 
-  it("the control edge is the foreground at 55 % (light) / 40 % (dark) over transparent, in its own pair (U1)", () => {
+  it("the control edge is the foreground at 55 % (light) / 40 % (dark) over transparent, mixed in oklab, in its own pair (U1; LATER row 231)", () => {
     const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const decl = (pct: number) =>
-      esc(`--border-control: color-mix(in oklch, var(--foreground) ${pct}%, transparent);`);
+      esc(`--border-control: color-mix(in oklab, var(--foreground) ${pct}%, transparent);`);
     const lightRule = css.match(
       new RegExp(`\\n:root\\s*\\{\\s*${decl(borderControl.light)}\\s*\\}`),
     );
@@ -80,6 +80,33 @@ describe("theme tokens ↔ globals.css", () => {
     expect(darkRule!.index!).toBeGreaterThan(lightRule!.index!);
     expect(darkRule!.index!).toBeLessThan(css.indexOf("@layer base"));
     expect(borderControl).toEqual({ light: 55, dark: 40 });
+    // oklab, like the chrome material: the oklch mix painted every edge at hue 0 in Chromium.
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(
+      /--border-control:\s*color-mix\(in oklch/,
+    );
+  });
+
+  it("the white pip draws the control edge inside its circle on the light theme only (LATER row 206)", () => {
+    const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const rule = (selector: string) =>
+      code.match(new RegExp(`\\n\\s*${selector.replace(/[.]/g, "\\.")}\\s*\\{([^}]*)\\}`))?.[1] ??
+      "";
+    const SHADE = "inset 0 -1px 0 rgb(0 0 0 / 0.2)";
+    const shadow = (body: string) =>
+      body
+        .match(/box-shadow:\s*([^;]+);/)?.[1]
+        .replace(/\s+/g, " ")
+        .trim() ?? null;
+    // Every pip's own shade, unchanged; the white pip adds the edge above it.
+    expect(shadow(rule(".pip"))).toBe(SHADE);
+    expect(shadow(rule(".pip-w"))).toBe(`inset 0 0 0 1px var(--border-control), ${SHADE}`);
+    expect(shadow(rule(".dark .pip-w"))).toBe(SHADE);
+    // The other four take no edge: their colors stand off the ivory page.
+    for (const pip of [".pip-u", ".pip-b", ".pip-r", ".pip-g"]) {
+      expect(shadow(rule(pip)), pip).toBeNull();
+    }
+    // The mana colors stay one set for both themes.
+    expect(code).not.toMatch(/\.dark\s*\{[^}]*--mana-/);
   });
 
   // U3b (WAVE5.md D4; F8): the chrome material and its two fallbacks.

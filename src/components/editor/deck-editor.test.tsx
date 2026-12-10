@@ -1440,17 +1440,41 @@ describe("DeckEditor — Build around this combo (X3)", () => {
     expect(posts()).toBe(0);
   });
 
-  it("an unknown (or since-deleted) key seeds nothing and SAYS so; with ?autofill=1 the sheet degrades to its no-commander sentence, POST-free", async () => {
+  it("an unknown (or since-deleted) key seeds nothing and SAYS so; with ?autofill=1 the dead door opens no sheet (LATER row 126), POST-free", async () => {
     fetchMock.mockImplementation(comboRoute);
     stubViewport(1440);
     render(comboDraft({ draftComboKey: "999-999", draftAutofill: true }));
     await pollFor(() =>
       screen.queryByText("Couldn't find that combo. Starting an empty deck instead."),
     );
-    await pollFor(() => screen.queryByText(/Set a commander first/));
+    await settle(1500);
+    expect(screen.queryByRole("dialog", { name: "Autofill a starter shell" })).toBeNull();
+    expect(screen.queryByText(/Set a commander first/)).toBeNull();
     expect(autofillBodies()).toHaveLength(0);
     expect(posts()).toBe(0);
     expect(screen.queryByText("Kiki-Jiki, Mirror Breaker")).toBeNull();
+  });
+
+  it("the other two dead combo doors open no sheet under ?autofill=1 either (LATER row 126)", async () => {
+    fetchMock.mockImplementation(comboRoute);
+    stubViewport(1440);
+    const first = render(comboDraft({ draftLeaderKey: undefined, draftAutofill: true }));
+    await pollFor(() =>
+      screen.queryByText("That combo link names no commander. Starting an empty deck instead."),
+    );
+    await settle(1500);
+    expect(screen.queryByRole("dialog", { name: "Autofill a starter shell" })).toBeNull();
+    first.unmount();
+    render(comboDraft({ draftLeaderKey: conscripts.externalKey, draftAutofill: true }));
+    await pollFor(() =>
+      screen.queryByText(
+        "That combo doesn't include that commander. Starting an empty deck instead.",
+      ),
+    );
+    await settle(1500);
+    expect(screen.queryByRole("dialog", { name: "Autofill a starter shell" })).toBeNull();
+    expect(autofillBodies()).toHaveLength(0);
+    expect(posts()).toBe(0);
   });
 
   it("a combo link with no leader seeds nothing and says so — without even asking for the combo", async () => {

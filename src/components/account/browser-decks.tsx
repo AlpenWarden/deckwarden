@@ -25,7 +25,7 @@ export function BrowserDecks() {
   return (
     <section aria-label="Decks on this browser" className="w-full space-y-3">
       <div className="space-y-1">
-        <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        <h2 className="text-muted-foreground type-eyebrow">
           On this browser ·{" "}
           <span className="tabular-nums">{one ? "1 deck" : `${decks.length} decks`}</span>
         </h2>

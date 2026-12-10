@@ -104,7 +104,8 @@ describe("the entry points (LATER row 293)", () => {
   });
 
   it("load .env.local through loadEnv(), once each: the scripts, the ingest, the db CLIs, drizzle's config", () => {
-    expect(loading).toHaveLength(29);
+    // 30 since the Autofill smoke reads the database for one of its checks (LATER row 489).
+    expect(loading).toHaveLength(30);
     expect(loading).toEqual(
       expect.arrayContaining([
         "drizzle.config.ts",

@@ -129,6 +129,10 @@ export function Segmented<T extends string>({
             size="sm"
             className={cn(
               "text-muted-foreground hover:text-foreground active:text-foreground motion-safe:active:scale-[0.98] h-auto min-w-0 rounded-none px-2 py-1 text-[0.8125rem] leading-4.5 font-normal hover:bg-transparent aria-pressed:bg-transparent aria-pressed:text-accent-foreground data-[state=on]:bg-transparent",
+              // The group clips what is drawn outside a segment (it hides the
+              // sliding thumb's overflow), so the keyboard ring is drawn
+              // inside it (LATER row 470: only slivers of it showed).
+              "focus-visible:ring-inset",
               touch && "pointer-coarse:min-h-11 pointer-coarse:min-w-11",
               touch && (options.length > 4 ? "pointer-coarse:px-2" : "pointer-coarse:px-3"),
             )}

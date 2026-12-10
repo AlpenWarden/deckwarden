@@ -329,12 +329,14 @@
    purpose — one value must clear 3:1 on both the page and a card — so the
    pair lives here, not in the hex token blocks above (tokens.test.ts reads
    those as #rrggbb); tokens.ts mirrors the percentages and tokens.test.ts
-   pins both lines. */
+   pins both lines. Mixed in oklab, like --chrome below (LATER row 231): in
+   oklch these near-neutral foregrounds have no hue of their own, Chromium
+   paints the mix at hue 0, and every edge took a faint warm cast. */
 :root {
-  --border-control: color-mix(in oklch, var(--foreground) 55%, transparent);
+  --border-control: color-mix(in oklab, var(--foreground) 55%, transparent);
 }
 .dark {
-  --border-control: color-mix(in oklch, var(--foreground) 40%, transparent);
+  --border-control: color-mix(in oklab, var(--foreground) 40%, transparent);
 }
 
 /* The chrome material (U3b, WAVE5.md D4; the owner's F8): the editor's
@@ -801,8 +803,17 @@
     color: #1f1f1f;
     box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.2);
   }
+  /* The white pip is the page's own color on ivory (LATER row 206), so on
+     the light theme it takes the control edge as a 1 px line inside its
+     circle, above the shade every pip has. The dark theme needs none. */
   .pip-w {
     background: var(--mana-w);
+    box-shadow:
+      inset 0 0 0 1px var(--border-control),
+      inset 0 -1px 0 rgb(0 0 0 / 0.2);
+  }
+  .dark .pip-w {
+    box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.2);
   }
   .pip-u {
     background: var(--mana-u);

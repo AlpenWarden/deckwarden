@@ -238,4 +238,28 @@ describe("in-group sorting", () => {
       "Tymna the Weaver",
     ]);
   });
+
+  it("two cards of one name end on the card key, whichever was added first (LATER row 583)", () => {
+    // One Piece is where it shows: the wire orders a deck by zone, name and
+    // then this key, so a reload puts the lower card number first.
+    const st01 = card({ name: "Monkey.D.Luffy", externalKey: "ST01-012", costValue: 5 });
+    const op01 = card({ name: "Monkey.D.Luffy", externalKey: "OP01-024", costValue: 5 });
+    const parallel = card({ name: "Monkey.D.Luffy", externalKey: "OP01-024_p1", costValue: 5 });
+    const zoro = card({ name: "Roronoa Zoro", externalKey: "OP01-025", costValue: 3 });
+    const cards = cardMap([st01, op01, parallel, zoro]);
+    const keys = (order: string[], sortBy: SortKey) =>
+      groupDeckEntries(
+        order.map((id) => entry(id)),
+        cards,
+        "tags",
+        sortBy,
+      )[0].items.map((i) => i.card.externalKey);
+    const added = [st01.id, zoro.id, parallel.id, op01.id];
+    const reversed = [...added].reverse();
+    for (const order of [added, reversed]) {
+      expect(keys(order, "name")).toEqual(["OP01-024", "OP01-024_p1", "ST01-012", "OP01-025"]);
+      expect(keys(order, "cost")).toEqual(["OP01-025", "OP01-024", "OP01-024_p1", "ST01-012"]);
+      expect(keys(order, "price")).toEqual(["OP01-024", "OP01-024_p1", "ST01-012", "OP01-025"]);
+    }
+  });
 });

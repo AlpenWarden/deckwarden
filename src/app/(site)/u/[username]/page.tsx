@@ -141,9 +141,7 @@ export default async function ProfilePage({ params }: PageProps<"/u/[username]">
 
       {folders.length > 0 && (
         <section aria-label="Public folders" className="mt-8 space-y-3">
-          <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-            Folders
-          </h2>
+          <h2 className="text-muted-foreground type-eyebrow">Folders</h2>
           <ul className="divide-y rounded-lg border">
             {folders.map((folder) => (
               <li key={folder.publicId}>
@@ -163,9 +161,7 @@ export default async function ProfilePage({ params }: PageProps<"/u/[username]">
       )}
 
       <section aria-label="Public decks" className="mt-8 space-y-3">
-        <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-          Public decks
-        </h2>
+        <h2 className="text-muted-foreground type-eyebrow">Public decks</h2>
         {decks.length === 0 ? (
           <EmptyState mark title="No public decks yet." />
         ) : (

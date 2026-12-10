@@ -388,10 +388,7 @@ function RecordSection({
   const onePod = journal.pod.min === journal.pod.max;
   return (
     <section aria-labelledby={headingId} data-slot="games-record" className="space-y-2">
-      <h3
-        id={headingId}
-        className="text-muted-foreground border-b pb-1 text-xs font-medium tracking-wide uppercase"
-      >
+      <h3 id={headingId} className="text-muted-foreground border-b pb-1 type-eyebrow">
         {JOURNAL_COPY.recordHeading}
       </h3>
       <p className="text-sm font-medium" data-slot="games-record-line">
@@ -890,7 +887,7 @@ export function GamesDialog({
           <h3
             id={`${deckId}-recent`}
             tabIndex={-1}
-            className="text-muted-foreground border-b pb-1 text-xs font-medium tracking-wide uppercase outline-none"
+            className="text-muted-foreground border-b pb-1 type-eyebrow outline-none"
           >
             {JOURNAL_COPY.recentHeading}
           </h3>

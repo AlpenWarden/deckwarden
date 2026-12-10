@@ -115,7 +115,7 @@ type FinalFocus = ComponentProps<typeof Modal>["finalFocus"];
 
 class RateLimited extends Error {}
 
-const SECTION_HEADING = "text-muted-foreground text-xs font-medium tracking-wide uppercase";
+const SECTION_HEADING = "text-muted-foreground type-eyebrow";
 /** A text control after a gap in a line (U9). */
 const INLINE_ACTION = "cursor-pointer underline underline-offset-4 pointer-coarse:min-h-11";
 

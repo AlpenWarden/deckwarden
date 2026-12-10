@@ -54,6 +54,17 @@ describe("Segmented", () => {
     }
   });
 
+  it("a segment draws its keyboard ring inside itself: the group clips what is outside (LATER row 470)", () => {
+    render(<Segmented label="View" options={VIEW_OPTIONS} value="text" onChange={() => {}} />);
+    const group = screen.getByRole("group", { name: "View" });
+    expect(group.className).toContain("overflow-hidden");
+    for (const item of screen.getAllByRole("button")) {
+      const tokens = item.className.split(/\s+/);
+      expect(tokens).toContain("focus-visible:ring-[3px]");
+      expect(tokens).toContain("focus-visible:ring-inset");
+    }
+  });
+
   it("Y9a: a touch item is never narrower than 44 px — one-digit labels (Players 2–8) included", () => {
     const pods = ["2", "3", "4", "5", "6", "7", "8"].map((label) => ({ value: label, label }));
     render(<Segmented ariaLabel="Players" options={pods} value="4" onChange={() => {}} />);

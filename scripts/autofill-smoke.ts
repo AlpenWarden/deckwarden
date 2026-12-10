@@ -47,17 +47,58 @@
  * move: where an example stops being one, its check says so and the example
  * wants replacing.
  *
+ * Two checks assert data a database may not hold, and say so instead of
+ * failing when it does not (LATER row 489; the development branch's feeds
+ * stopped on 2026-10-27, so both were red on every run there and a real
+ * regression in either would have read as the usual red). "Topdeck evidence
+ * present" needs the tournament aggregate to hold lists for Atraxa: one read
+ * of `commander_stats` in the database `.env.local` names, which is the one
+ * the local server reads. "Target 2: the shell's read stays inside it" needs
+ * every feed the read depends on to be fresh: the facts route's own
+ * freshness answers that. A skipped check prints `skip` with its reason and
+ * the last line counts them; against a database that holds the data both run
+ * as before.
+ *
  * Budget: 20 autofill POSTs — all of the 20/min deckAutofill bucket, so any
  * other Autofill ask waits a minute. Never retry into a 429. The bucket is
  * rate_limits' own: `pnpm counters:reset` clears deck-create counters, not
  * this one (LATER row 516).
  */
 import { BASE } from "./smoke/guard"; // first import: a non-local BASE_URL exits 1 here
+import { guardDatabaseUrl } from "./smoke/db";
+
+import { loadEnv } from "../src/lib/load-env";
+
+loadEnv();
+guardDatabaseUrl(); // right after the env load: a production DATABASE_URL exits 1 here
+
+import postgres from "postgres";
 
 import { getAdapter } from "../src/lib/games/registry";
 import type { BracketFreshness, CardData, CompleteCombo } from "../src/lib/games/types";
 
+const DB_URL = process.env.DATABASE_URL;
+if (!DB_URL) throw new Error("DATABASE_URL is not set.");
+
+/** Settled tournament lists the aggregate holds for one commander; 0 when it has no row. */
+async function aggregateLists(leaderId: string): Promise<number> {
+  const sql = postgres(DB_URL as string, { max: 1, prepare: false });
+  try {
+    const rows = await sql<{ lists: number }[]>`
+      SELECT lists FROM commander_stats WHERE leader_ids = ARRAY[${leaderId}::uuid]`;
+    return rows[0]?.lists ?? 0;
+  } finally {
+    await sql.end();
+  }
+}
+
 let failures = 0;
+let skipped = 0;
+/** A check whose data this database does not hold: said and counted, never a failure. */
+function skip(label: string, reason: string) {
+  skipped++;
+  console.log(`  skip  ${label} — ${reason}`);
+}
 function check(label: string, ok: boolean, detail?: unknown) {
   if (ok) {
     console.log(`  ok    ${label}`);
@@ -164,7 +205,13 @@ async function main() {
     ),
     [...sources],
   );
-  check("topdeck evidence present for an aggregate-rich set", sources.has("topdeck-top16"));
+  const TOPDECK_CHECK = "topdeck evidence present for an aggregate-rich set";
+  const lists = await aggregateLists(atraxa.id);
+  if (lists === 0) {
+    skip(TOPDECK_CHECK, "this database's tournament aggregate holds no lists for Atraxa");
+  } else {
+    check(TOPDECK_CHECK, sources.has("topdeck-top16"), { lists });
+  }
   check(
     "lands group at the template",
     a1.json.groups.find((g) => g.id === "base")?.picks === 37,
@@ -320,17 +367,37 @@ async function main() {
     targetLevel: 2,
   });
   const line = brackets.line(read, { deck, cards, progress: null, targetLevel: 2 });
-  check(
-    `target 2: the shell's read stays inside it — "${line}"`,
-    factsRes.status === 200 &&
-      read.minimum <= 2 &&
-      read.conflicts.length === 0 &&
-      read.review.every((q) => q.raisesTo <= 2) &&
-      /^Your target: Bracket 2 · (nothing here goes past Core|the cards say at least 2)$/.test(
-        line,
-      ),
-    { minimum: read.minimum, conflicts: read.conflicts, status: read.status },
-  );
+  // The read is unavailable while a feed it depends on is stale or missing;
+  // the facts route says which, and then there is no read to hold to 2.
+  const unfresh =
+    factsRes.status === 200
+      ? Object.entries(facts.freshness.feeds).filter(
+          ([, feed]) => feed.state === "stale" || feed.state === "missing",
+        )
+      : [];
+  const TARGET_CHECK = "target 2: the shell's read stays inside it";
+  if (unfresh.length > 0 && read.status === "unavailable") {
+    skip(
+      TARGET_CHECK,
+      `no read on this database: ${unfresh
+        .map(
+          ([name, feed]) => `${name} is ${feed.state}${feed.asOf ? ` (as of ${feed.asOf})` : ""}`,
+        )
+        .join(", ")}`,
+    );
+  } else {
+    check(
+      `${TARGET_CHECK} — "${line}"`,
+      factsRes.status === 200 &&
+        read.minimum <= 2 &&
+        read.conflicts.length === 0 &&
+        read.review.every((q) => q.raisesTo <= 2) &&
+        /^Your target: Bracket 2 · (nothing here goes past Core|the cards say at least 2)$/.test(
+          line,
+        ),
+      { minimum: read.minimum, conflicts: read.conflicts, status: read.status },
+    );
+  }
   const g3 = await autofill({ ...body, goals: { v: 1, targetLevel: 3 } });
   check(
     "target 3: three Game Changers at most",
@@ -708,7 +775,10 @@ async function main() {
     offColor.json.issues,
   );
 
-  console.log(failures === 0 ? "\nautofill smoke: all green" : `\n${failures} FAILURES`);
+  const skips = skipped === 0 ? "" : ` (${skipped} skipped: this database lacks their data)`;
+  console.log(
+    failures === 0 ? `\nautofill smoke: all green${skips}` : `\n${failures} FAILURES${skips}`,
+  );
   process.exit(failures === 0 ? 0 : 1);
 }
 

@@ -20,6 +20,8 @@ export type SortKey = (typeof SORT_KEYS)[number];
 /** The card fields grouping/sorting reads — a structural subset of CardData. */
 export interface ViewCard {
   name: string;
+  /** The identity's key, unique in a game: the last word between two cards of one name. */
+  externalKey: string;
   primaryType: string | null;
   costValue: number | null;
   cheapestUsd: number | null;
@@ -89,7 +91,17 @@ function compareItems<E extends ViewEntry, C extends ViewCard>(
     const d = compareNullable(a.card.cheapestUsd, b.card.cheapestUsd, -1);
     if (d !== 0) return d;
   }
-  return a.card.name.localeCompare(b.card.name);
+  const byName = a.card.name.localeCompare(b.card.name);
+  if (byName !== 0) return byName;
+  // Two cards of one name end on the key the wire's order ends on (LATER row
+  // 583; `fetchDeckCardsWire` since `32a006b`), compared as the database
+  // compares it (its collation is C, so plain code units): a namesake added
+  // during a session takes the place a reload would give it.
+  return a.card.externalKey < b.card.externalKey
+    ? -1
+    : a.card.externalKey > b.card.externalKey
+      ? 1
+      : 0;
 }
 
 /**

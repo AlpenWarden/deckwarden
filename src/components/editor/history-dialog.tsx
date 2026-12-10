@@ -461,9 +461,7 @@ export function HistoryDialog({
       )}
 
       <section>
-        <h3 className="text-muted-foreground border-b pb-1 text-xs font-medium tracking-wide uppercase">
-          Versions
-        </h3>
+        <h3 className="text-muted-foreground border-b pb-1 type-eyebrow">Versions</h3>
         {listError ? (
           <p className="text-destructive mt-2 text-xs">{listError}</p>
         ) : list === null ? (
@@ -532,9 +530,7 @@ export function HistoryDialog({
       {compare && (
         <section>
           <div className="flex items-baseline justify-between border-b pb-1">
-            <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-              {compare.label} → now
-            </h3>
+            <h3 className="text-muted-foreground type-eyebrow">{compare.label} → now</h3>
             <Button variant="ghost" size="xs" onClick={() => setCompare(null)}>
               Close
             </Button>
@@ -552,9 +548,7 @@ export function HistoryDialog({
 
       {forkedFrom && (
         <section>
-          <h3 className="text-muted-foreground border-b pb-1 text-xs font-medium tracking-wide uppercase">
-            Upstream
-          </h3>
+          <h3 className="text-muted-foreground border-b pb-1 type-eyebrow">Upstream</h3>
           <p className="mt-2">
             <ForkCreditLine credit={forkedFrom} className="text-sm" />
           </p>

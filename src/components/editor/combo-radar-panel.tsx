@@ -437,7 +437,7 @@ export function ComboRadarPanel({
           renders in a seeded draft too (no deck row needed). */}
       {anchorId !== null && combosMeta && (
         <section className="mt-2">
-          <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          <h3 className="text-muted-foreground type-eyebrow">
             With your {adapter.display.leaderNoun.toLowerCase()}
           </h3>
           {leaderError ? (
@@ -508,9 +508,7 @@ export function ComboRadarPanel({
             <>
               {data.inDeck.length > 0 && (
                 <section className="mt-2">
-                  <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-                    In your deck
-                  </h3>
+                  <h3 className="text-muted-foreground type-eyebrow">In your deck</h3>
                   <ul className="mt-1 space-y-1.5">
                     {orderDeckCombos(data.inDeck).map((combo) => (
                       <InDeckComboRow
@@ -532,9 +530,7 @@ export function ComboRadarPanel({
               )}
               {data.oneAway.length > 0 && (
                 <section className="mt-3">
-                  <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-                    One card away
-                  </h3>
+                  <h3 className="text-muted-foreground type-eyebrow">One card away</h3>
                   <ul className="mt-1 space-y-1.5">
                     {data.oneAway.map((combo) => (
                       <OneAwayComboRow

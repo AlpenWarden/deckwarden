@@ -42,7 +42,7 @@ import { XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const chipVariants = cva(
-  "inline-flex h-6 shrink-0 items-center border border-(--border-control) bg-clip-padding whitespace-nowrap outline-none transition-[color,background-color,border-color,box-shadow,transform,translate,scale] duration-[120ms] ease-settle-120 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-game aria-disabled:border-dashed aria-disabled:text-muted-foreground has-data-[slot=chip-remove]:pr-1 pointer-coarse:min-h-11 pointer-coarse:px-3 pointer-coarse:has-data-[slot=chip-remove]:pr-0 [&:is(a,button)]:hover:bg-muted [&:is(a,button)]:active:bg-muted [&:is(a,button)]:motion-safe:active:scale-[0.98] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3",
+  "inline-flex h-6 shrink-0 items-center border border-(--border-control) bg-clip-padding whitespace-nowrap outline-none transition-[color,background-color,border-color,box-shadow,transform,translate,scale] duration-[120ms] ease-settle-120 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-game focus-visible:outline-solid aria-disabled:border-dashed aria-disabled:text-muted-foreground has-data-[slot=chip-remove]:pr-1 pointer-coarse:min-h-11 pointer-coarse:px-3 pointer-coarse:has-data-[slot=chip-remove]:pr-0 [&:is(a,button)]:hover:bg-muted [&:is(a,button)]:active:bg-muted [&:is(a,button)]:motion-safe:active:scale-[0.98] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3",
   {
     variants: {
       shape: {

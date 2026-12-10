@@ -29,6 +29,16 @@ describe("normalizeCardName", () => {
     expect(normalizeCardName(" // Ice")).toBe("ice");
     expect(normalizeCardName("\u00a0//\t Ice\u3000")).toBe("ice");
   });
+
+  it("reads U+0000 as a space: a NUL never reaches a statement through a name (LATER row 363)", () => {
+    const nul = String.fromCharCode(0);
+    expect(normalizeCardName(`Sol${nul}Ring`)).toBe("sol ring");
+    expect(normalizeCardName(`${nul}${nul}Sol Ring${nul}`)).toBe("sol ring");
+    expect(normalizeCardName(nul.repeat(5))).toBe("");
+    expect(normalizeCardName(`a${nul}//${nul}b`)).toBe("a b");
+    // The text backslash-u-0-0-0-0 is six ordinary characters.
+    expect(normalizeCardName("a\\u0000b")).toBe("a\\u0000b");
+  });
 });
 
 describe("cardSlug", () => {

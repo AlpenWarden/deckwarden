@@ -88,6 +88,43 @@ describe("parseJsonBody", () => {
     expect(json.issues).toEqual(BODY.safeParse({ name: "", qty: 1.5 }).error?.issues);
   });
 
+  it("a string holding NUL, anywhere in the body: the 400 of a refused body, one issue (LATER row 363)", async () => {
+    const LOOSE = z.object({ name: z.string(), tags: z.array(z.string()).optional() }).loose();
+    const nul = String.fromCharCode(0);
+    for (const value of [
+      { name: `Sol${nul}Ring` },
+      { name: "Sol Ring", tags: ["ramp", `a${nul}`] },
+      { name: "Sol Ring", extra: { deep: [{ note: nul }] } },
+      { name: "Sol Ring", [`key${nul}`]: 1 },
+    ]) {
+      const res = (await parseJsonBody(post(JSON.stringify(value)), LOOSE)) as NextResponse;
+      expect(res).toBeInstanceOf(NextResponse);
+      expect(res.status).toBe(400);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(await res.json()).toEqual({
+        error: "Invalid body",
+        issues: [{ code: "custom", path: [], message: "NUL character in text" }],
+      });
+    }
+    // The six characters backslash-u-0-0-0-0 are text, not a NUL.
+    expect(await parseJsonBody(post(JSON.stringify({ name: "\\u0000" })), LOOSE)).toEqual({
+      name: "\\u0000",
+    });
+    // The route's own sentence and its issue cap hold for this refusal too.
+    const custom = (await parseJsonBody(post(JSON.stringify({ name: nul })), LOOSE, {
+      invalidError: "Body must be a deck",
+      maxIssues: 0,
+    })) as NextResponse;
+    expect(await custom.json()).toEqual({ error: "Body must be a deck" });
+  });
+
+  it("a body nested far deeper than a call stack is answered, not thrown (row 363's walk)", async () => {
+    const depth = 200_000;
+    const res = await parseJsonBody(post("[".repeat(depth) + "]".repeat(depth)), BODY);
+    expect(res).toBeInstanceOf(NextResponse);
+    expect((res as NextResponse).status).toBe(400);
+  });
+
   it("emptyBody: an empty body reads as the given value, still through the schema", async () => {
     const NOTE = z.object({ note: z.string().max(10).optional() });
     expect(await parseJsonBody(post(""), NOTE, { emptyBody: {} })).toEqual({});

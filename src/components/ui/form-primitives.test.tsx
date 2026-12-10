@@ -163,7 +163,9 @@ describe("Checkbox", () => {
     expect(cls).toContain("border-(--border-control)");
     expect(cls).not.toContain("border-input");
     expect(cls).toContain("size-4");
-    expect(cls).toContain("pointer-coarse:after:-inset-3.5");
+    // 15 px beyond the padding edge: 14 px inside the border + 30 = 44 (LATER row 513).
+    expect(cls).toContain("pointer-coarse:after:-inset-3.75");
+    expect(cls.filter((token) => token.includes("after:-inset-"))).toHaveLength(1);
     expect(cls).toContain("data-checked:bg-primary");
     fireEvent.click(box);
     expect(onChange).toHaveBeenCalledWith(true, expect.anything());

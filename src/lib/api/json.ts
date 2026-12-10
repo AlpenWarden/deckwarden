@@ -7,10 +7,14 @@
  * answered a refused body without the no-store header). One contract now:
  *
  *   body not JSON     → 400 { error: "Body must be JSON" }
+ *   a string holds NUL → 400 { error: "Invalid body", issues }   (one issue)
  *   schema refuses it → 400 { error: "Invalid body", issues }   (zod's issues)
  *
- * both under `Cache-Control: no-store`, like every other answer a route
- * builds through `noStoreJson`. A route that says more than "Invalid body"
+ * all under `Cache-Control: no-store`, like every other answer a route
+ * builds through `noStoreJson`. The NUL line is LATER row 363: Postgres
+ * refuses U+0000 in a text parameter (SQLSTATE 22021), so a body carrying
+ * one in a field a statement binds was a 500 and a Sentry event; it is
+ * refused here, before the schema, wherever in the body it sits. A route that says more than "Invalid body"
  * (the account delete's confirm phrase, the collection import's row bound)
  * passes `invalidError`; `maxIssues` caps the issue list (0 = no `issues`
  * key at all). Every limiter still runs before the body is read (P1.8, S4)
@@ -50,6 +54,32 @@ export interface ParseJsonBodyOptions {
   emptyBody?: unknown;
 }
 
+/** The one issue a body holding U+0000 is answered with, in zod's custom shape. */
+const NUL_ISSUE = { code: "custom", path: [], message: "NUL character in text" } as const;
+
+/**
+ * Whether any string of a parsed JSON value, keys included, holds U+0000.
+ * Walked with a stack of its own: a body nested tens of thousands deep
+ * parses, and a recursive walk over it would overflow and answer a 500.
+ */
+function holdsNul(root: unknown): boolean {
+  const pending: unknown[] = [root];
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (typeof value === "string") {
+      if (value.includes("\u0000")) return true;
+    } else if (Array.isArray(value)) {
+      for (const item of value) pending.push(item);
+    } else if (value !== null && typeof value === "object") {
+      for (const [key, inner] of Object.entries(value)) {
+        if (key.includes("\u0000")) return true;
+        pending.push(inner);
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * The request body as the schema's output, or the 400 to answer with. Read
  * the way the gates read: `if (body instanceof NextResponse) return body;`.
@@ -66,9 +96,11 @@ export async function parseJsonBody<S extends z.ZodType>(
   } catch {
     return badRequest("Body must be JSON");
   }
+  const error = opts.invalidError ?? "Invalid body";
+  if (holdsNul(json))
+    return opts.maxIssues === 0 ? badRequest(error) : badRequest(error, [NUL_ISSUE]);
   const parsed = schema.safeParse(json);
   if (parsed.success) return parsed.data as z.output<S>;
-  const error = opts.invalidError ?? "Invalid body";
   if (opts.maxIssues === 0) return badRequest(error);
   const issues =
     opts.maxIssues === undefined

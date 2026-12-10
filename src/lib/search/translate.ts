@@ -157,6 +157,13 @@ export function translateSearch(
       );
       continue;
     }
+    // U+0000 is refused like an oversize value (LATER row 363): Postgres
+    // rejects it in a text parameter (SQLSTATE 22021), so a `%00` in a type or
+    // trait filter was a 500 and a Sentry event.
+    if (given.includes("\u0000")) {
+      refused.push(`${field.key}: holds a NUL character`);
+      continue;
+    }
     const raw = given.trim();
     if (!raw) continue;
 

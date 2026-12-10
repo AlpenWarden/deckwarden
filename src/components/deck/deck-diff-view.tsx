@@ -45,9 +45,7 @@ export function DeckDiffView({
         if (added.length + removed.length + qty.length === 0) return null;
         return (
           <section key={zone}>
-            <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-              {zoneLabel(zone)}
-            </h4>
+            <h4 className="text-muted-foreground type-eyebrow">{zoneLabel(zone)}</h4>
             <ul className="mt-0.5 space-y-0.5">
               {added.map((e) => (
                 <li key={`+${e.cardId}`} className="flex gap-2">
@@ -79,9 +77,7 @@ export function DeckDiffView({
       })}
       {diff.moved.length > 0 && (
         <section>
-          <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-            Moved
-          </h4>
+          <h4 className="text-muted-foreground type-eyebrow">Moved</h4>
           <ul className="mt-0.5 space-y-0.5">
             {diff.moved.map((m) => (
               <li key={`${m.fromZone}>${m.toZone}:${m.cardId}`} className="flex gap-2">

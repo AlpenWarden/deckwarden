@@ -431,7 +431,9 @@ export function DeckEditor({
    * review sheet ONCE, after any pending draft seed SETTLES (not
    * necessarily succeeds — a failed seed opens the
    * sheet to its honest "set a commander first" sentence, which fires no
-   * POST; that degraded state is the pinned decision). Never auto-applies:
+   * POST; that degraded state is the pinned decision). The one exception
+   * is a combo seed that fails (LATER row 126): its toast has already said
+   * an empty deck starts instead, so no sheet opens. Never auto-applies:
    * the sheet's Apply stays the only write path. Gated on the adapter's
    * autofill declaration like every other door.
    */
@@ -898,7 +900,10 @@ export function DeckEditor({
   // guard and late-response discipline as the seeders above; a combo link
   // with no leader, an unknown (or gone) key, or a leader that is not one
   // of its pieces seeds nothing and SAYS so, in the unknown-`from=` voice.
+  // Each of those sets `comboSeedFailed` in the batch that settles the seed,
+  // and the ?autofill=1 latch below then opens no sheet (LATER row 126).
   const seededComboRef = useRef(false);
+  const [comboSeedFailed, setComboSeedFailed] = useState(false);
   useEffect(() => {
     if (draftSeed !== "combo" || !draftComboKey || seededComboRef.current) return;
     if (load.state !== "ready") return;
@@ -907,7 +912,12 @@ export function DeckEditor({
     const leaderZone = format.zones.find((z) => z.isLeaderZone);
     const mainZone = format.zones.find((z) => !z.isLeaderZone && z.countsTowardSize);
     const noun = adapter.display.leaderNoun.toLowerCase();
-    const say = (title: string) => toast.add({ title, type: "error", timeout: TOAST_MS });
+    // Every apology below is a failed seed; the late-response guard is not.
+    let failed = false;
+    const say = (title: string) => {
+      failed = true;
+      toast.add({ title, type: "error", timeout: TOAST_MS });
+    };
     const sayMissing = () => say("Couldn't find that combo. Starting an empty deck instead.");
     void (async () => {
       try {
@@ -948,6 +958,7 @@ export function DeckEditor({
       } catch {
         sayMissing();
       } finally {
+        if (failed) setComboSeedFailed(true);
         setSeedSettled(true);
       }
     })();
@@ -1722,7 +1733,9 @@ export function DeckEditor({
   // (the adjust-state-during-render pattern the chooser uses), not an
   // effect: it converges after one set and fires exactly once. The combo
   // door's pin (X3) is already in state by then — the seeder sets it in
-  // the batch that settles the seed.
+  // the batch that settles the seed. A combo seed that failed opens nothing
+  // (LATER row 126): the dead door's toast already said an empty deck starts
+  // instead, and the sheet's no-leader sentence after it was a second answer.
   const [autofillOpened, setAutofillOpened] = useState(false);
   const seedExpected = draftSeed !== null;
   if (
@@ -1731,7 +1744,8 @@ export function DeckEditor({
     !autofillOpened &&
     load.state === "ready" &&
     load.adapter.recommend?.autofill &&
-    (!seedExpected || seedSettled)
+    (!seedExpected || seedSettled) &&
+    !comboSeedFailed
   ) {
     setAutofillOpened(true);
     // COLLECTION-PAGE: `?owned=1` ticks this sheet's box, and no later one's.

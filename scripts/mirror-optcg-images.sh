@@ -47,6 +47,15 @@ SMALL_PREFIX="optcg/small"
 # form every awk reads (mawk's interval support varies).
 KEY_GRAMMAR='^[A-Za-z0-9]+-[A-Za-z0-9]+(_[a-z][0-9]+)?$'
 BANDAI_PREFIX="https://en.onepiece-cardgame.com/"
+# A 2xx is not proof of an image (LATER row 144): a maintenance page is a 200
+# too, and an object uploaded as <KEY>.png is cached for a month under a key
+# that is never overwritten. Every PNG starts with these eight bytes; a
+# download that does not is dropped before the upload and counted as failed,
+# so the next night asks again.
+PNG_SIGNATURE="89504e470d0a1a0a"
+is_png() {
+  [ "$(head -c 8 "$1" | od -An -tx1 | tr -d ' \n')" = "$PNG_SIGNATURE" ]
+}
 
 if [ -z "${R2_ENDPOINT:-}" ] || [ -z "${R2_ACCESS_KEY_ID:-}" ] || [ -z "${R2_SECRET_ACCESS_KEY:-}" ] || [ -z "${R2_BUCKET:-}" ]; then
   echo "R2 secrets not configured — skipping image mirror."
@@ -95,7 +104,13 @@ while IFS=$'\t' read -r key url; do
     continue
   fi
   if curl -sSf --retry 2 -m 60 -A "Deckwarden/1.0 (https://deckwarden.gg)" "$url" -o "$stage/$key.png"; then
-    downloaded=$((downloaded + 1))
+    if is_png "$stage/$key.png"; then
+      downloaded=$((downloaded + 1))
+    else
+      echo "WARN: the download for $key is not a PNG, so it is not mirrored ($url)"
+      rm -f "$stage/$key.png"
+      failed=$((failed + 1))
+    fi
   else
     echo "WARN: download failed for $key ($url)"
     rm -f "$stage/$key.png"

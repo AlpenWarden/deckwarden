@@ -36,6 +36,15 @@ export interface ComboView {
 export const COMBOS_SHOWN = 10;
 
 /**
+ * A combo that holds a piece removed from the catalog is not listed (LATER
+ * row 125). Its door could only toast "Couldn't find that combo": resolve
+ * refuses removed cards, so `GET /api/combos/[key]` answers such a combo like
+ * an unknown key. The aliases are written by hand because the list's own
+ * query joins `combo_pieces` under its table name.
+ */
+export const COMBO_HAS_NO_REMOVED_PIECE = sql`NOT EXISTS (SELECT 1 FROM combo_pieces rp JOIN card_identities rc ON rc.id = rp.card_identity_id WHERE rp.combo_id = ${combos.id} AND rc.is_removed)`;
+
+/**
  * The most-played combos using one card, plus the honest total. With
  * `fitCiMask` (hub pages), only combos playable inside that color identity
  * are counted — a Kiki+Pestermite line is no advice for a mono-red deck.
@@ -47,7 +56,7 @@ export async function loadCombosForCard(
   const db = getDb();
   const limit = opts.limit ?? COMBOS_SHOWN;
 
-  const conditions = [eq(comboPieces.cardIdentityId, cardIdentityId)];
+  const conditions = [eq(comboPieces.cardIdentityId, cardIdentityId), COMBO_HAS_NO_REMOVED_PIECE];
   if (opts.fitCiMask !== undefined) {
     // ::int disambiguates ~ (bitwise NOT) from ~ (regex) on the untyped param.
     conditions.push(sql`(${combos.ciMask} & ~${opts.fitCiMask}::int) = 0`);

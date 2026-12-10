@@ -65,11 +65,13 @@ const MINTING = [
 
 /**
  * Every top-level script that opens `DATABASE_URL` for a local run: the six
- * minting smokes, the four smokes that read fixtures from the database, and
- * `pnpm counters:reset`.
+ * minting smokes, the four smokes that read fixtures from the database, the
+ * Autofill smoke (one read that says whether a check's data is there, LATER
+ * row 489), and `pnpm counters:reset`.
  */
 const DB_GUARDED = [
   "account-delete-smoke.ts",
+  "autofill-smoke.ts",
   "collection-smoke.ts",
   "combos-smoke.ts",
   "engagement-smoke.ts",

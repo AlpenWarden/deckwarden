@@ -175,6 +175,25 @@ describe("translateSearch", () => {
     expect(blank.conditions).toEqual([]);
   });
 
+  it("a value holding U+0000 is refused, named, with no SQL built from it (LATER row 363)", () => {
+    const nul = String.fromCharCode(0);
+    const t = translateSearch(fields, {
+      name: `Sol${nul}Ring`,
+      type: nul,
+      keywords: `Flying,${nul}`,
+      mv: "3",
+    });
+    expect(t.refused).toEqual([
+      "name: holds a NUL character",
+      "type: holds a NUL character",
+      "keywords: holds a NUL character",
+    ]);
+    // Only the clean filter made SQL.
+    expect(t.conditions).toHaveLength(1);
+    // The text backslash-u-0-0-0-0 is six ordinary characters and translates.
+    expect(translateSearch(fields, { name: "a\\u0000b" }).refused).toBeUndefined();
+  });
+
   it("bounds (S4, M6): a multiselect past 20 values is refused; 20 translate", () => {
     expect(SEARCH_MULTISELECT_MAX_VALUES).toBe(20);
     const twenty = Array.from({ length: 20 }, (_, i) => `K${i}`);

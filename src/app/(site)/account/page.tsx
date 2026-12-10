@@ -91,7 +91,7 @@ export const metadata: Metadata = {
 type DeckRow = typeof schema.decks.$inferSelect;
 
 const SECTION_TITLE_CLASS = "type-section";
-const EYEBROW_CLASS = "text-muted-foreground text-xs font-medium tracking-wide uppercase";
+const EYEBROW_CLASS = "text-muted-foreground type-eyebrow";
 
 /**
  * One deck, shared by the folder sections and the unfiled bucket — the
@@ -434,9 +434,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
 
         {/* Self-serve deletion (P2.8) — the privacy page points here now. Last on purpose. */}
         <section aria-label="Danger zone" className="border-destructive/40 rounded-lg border p-3">
-          <h3 className="text-destructive text-xs font-medium tracking-wide uppercase">
-            Danger zone
-          </h3>
+          <h3 className="text-destructive type-eyebrow">Danger zone</h3>
           <div className="mt-2">
             <DeleteAccount />
           </div>

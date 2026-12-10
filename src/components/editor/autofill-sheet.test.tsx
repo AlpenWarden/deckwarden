@@ -1599,8 +1599,9 @@ describe("AutofillSheet — only cards I own (AUTOFILL-OWNED)", () => {
     const popup = document.querySelector<HTMLElement>("[data-slot=drawer-popup]")!;
     const inDrawer = within(popup).getByRole("checkbox", { name: "Only cards I own" });
     expect(inDrawer.closest("[data-slot=autofill-controls]")).toBeTruthy();
-    // The Checkbox's own 44 px hit area on a coarse pointer (16 px box, 14 px each side).
-    expect(inDrawer.className).toContain("pointer-coarse:after:-inset-3.5");
+    // The Checkbox's own 44 px hit area on a coarse pointer: 15 px beyond the
+    // padding edge of the 16 px box each way (LATER row 513).
+    expect(inDrawer.className).toContain("pointer-coarse:after:-inset-3.75");
   });
 
   // ------------------------------------------------- opened already ticked

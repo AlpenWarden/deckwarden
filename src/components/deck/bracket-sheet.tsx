@@ -166,7 +166,7 @@ const ANSWER_OPTIONS: { value: BracketAnswer; label: string }[] = [
   { value: "no", label: BRACKET_COPY.no },
   { value: "unsure", label: BRACKET_COPY.unsure },
 ];
-const SECTION_HEADING = "text-muted-foreground text-xs font-medium tracking-wide uppercase";
+const SECTION_HEADING = "text-muted-foreground type-eyebrow";
 
 /** A text control after a gap in a line (U9; the goals line's Change). */
 const INLINE_ACTION =
@@ -853,7 +853,7 @@ function HowItPlays({
       render={<section aria-labelledby={headingId} data-slot="bracket-how-it-plays" />}
     >
       <h3 id={headingId}>
-        <CollapsibleTrigger className="group/trigger text-muted-foreground hover:text-foreground flex items-center gap-1.5 rounded text-xs font-medium tracking-wide uppercase hover:underline pointer-coarse:min-h-11">
+        <CollapsibleTrigger className="group/trigger text-muted-foreground hover:text-foreground flex items-center gap-1.5 rounded type-eyebrow hover:underline pointer-coarse:min-h-11">
           {BRACKET_COPY.howItPlays}
           {answered > 0 && (
             <span className="tracking-normal normal-case">· {BRACKET_COPY.answered(answered)}</span>
