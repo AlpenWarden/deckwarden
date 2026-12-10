@@ -66,6 +66,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FOCUS_MARK_CLASS, focusKeeperRef } from "./focus-keeper";
 import { useResolvedAdd } from "@/components/editor/use-resolved-add";
 import { toast } from "@/components/ui/toast";
 import { BRACKET_COPY } from "@/lib/brackets/copy";
@@ -411,7 +412,9 @@ export function ComboRadarPanel({
   }
 
   return (
-    <div className="p-3">
+    // Focus keeps its place when a row's button or a row itself goes (LATER
+    // row 560; ./focus-keeper.ts has the rule).
+    <div ref={focusKeeperRef} className="p-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-muted-foreground text-xs">
           In-deck lines and one-card upgrades, by combo.
@@ -453,7 +456,7 @@ export function ComboRadarPanel({
             </p>
           ) : (
             <>
-              <ul className="mt-1 space-y-1.5">
+              <ul data-focus-list="leader" className="mt-1 space-y-1.5">
                 {leaderCombos.combos.slice(0, LEADER_COMBOS_SHOWN).map((combo) => (
                   <LeaderComboRow
                     key={combo.id}
@@ -509,7 +512,7 @@ export function ComboRadarPanel({
               {data.inDeck.length > 0 && (
                 <section className="mt-2">
                   <h3 className="text-muted-foreground type-eyebrow">In your deck</h3>
-                  <ul className="mt-1 space-y-1.5">
+                  <ul data-focus-list="in-deck" className="mt-1 space-y-1.5">
                     {orderDeckCombos(data.inDeck).map((combo) => (
                       <InDeckComboRow
                         key={combo.id}
@@ -531,7 +534,7 @@ export function ComboRadarPanel({
               {data.oneAway.length > 0 && (
                 <section className="mt-3">
                   <h3 className="text-muted-foreground type-eyebrow">One card away</h3>
-                  <ul className="mt-1 space-y-1.5">
+                  <ul data-focus-list="one-away" className="mt-1 space-y-1.5">
                     {data.oneAway.map((combo) => (
                       <OneAwayComboRow
                         key={combo.id}
@@ -727,7 +730,7 @@ function LeaderComboRow({
   // The missing pieces Maybe would park: the ones not parked already.
   const unparked = missingPieces.filter((p) => !inMaybe?.has(p.id)).length;
   return (
-    <li className="rounded-lg border px-2.5 py-2">
+    <li data-focus-row={String(combo.id)} className="rounded-lg border px-2.5 py-2">
       <p className="min-w-0 text-sm leading-relaxed font-medium">
         <PieceNames pieces={combo.pieces} inDeck={(id) => (inDeckQty.get(id) ?? 0) > 0} />
       </p>
@@ -736,11 +739,23 @@ function LeaderComboRow({
           narrower pane wraps "Suggest full list" instead of overflowing. */}
       <div className="mt-1.5 flex flex-wrap items-center gap-2">
         {missing > 0 ? (
-          <Button size="xs" variant="secondary" disabled={busy} onClick={onAddPieces}>
+          <Button
+            size="xs"
+            variant="secondary"
+            data-focus-slot="add"
+            disabled={busy}
+            onClick={onAddPieces}
+          >
             {pending ? "Adding…" : `Add ${missing} piece${missing === 1 ? "" : "s"}`}
           </Button>
         ) : (
-          <span className="text-muted-foreground text-xs">All pieces in deck ✓</span>
+          <span
+            data-focus-slot="add"
+            tabIndex={-1}
+            className={`text-muted-foreground text-xs ${FOCUS_MARK_CLASS}`}
+          >
+            All pieces in deck ✓
+          </span>
         )}
         {/* MAYBE-LIST (LATER 559, the owner's label "Maybe"): after the add, while
             any missing piece is in neither list; when Maybe holds them all, the row says so. */}
@@ -750,6 +765,7 @@ function LeaderComboRow({
             <Button
               size="xs"
               variant="secondary"
+              data-focus-slot="maybe"
               disabled={busy}
               aria-label={MAYBE_COPY.piecesLabel(unparked)}
               onClick={onMaybe}
@@ -759,7 +775,9 @@ function LeaderComboRow({
           ) : (
             <span
               data-slot="in-maybe"
-              className="text-muted-foreground inline-flex shrink-0 items-center text-xs pointer-coarse:min-h-11"
+              data-focus-slot="maybe"
+              tabIndex={-1}
+              className={`text-muted-foreground inline-flex shrink-0 items-center text-xs pointer-coarse:min-h-11 ${FOCUS_MARK_CLASS}`}
             >
               {MAYBE_COPY.inMaybe}
             </span>
@@ -786,7 +804,7 @@ function InDeckComboRow({
 }) {
   const complete = deckComboStatus(combo) === "complete";
   return (
-    <li className="rounded-lg border px-2.5 py-2">
+    <li data-focus-row={String(combo.id)} className="rounded-lg border px-2.5 py-2">
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 text-sm leading-relaxed font-medium">
           <PieceNames pieces={combo.inDeckPieces} />
@@ -850,7 +868,7 @@ function OneAwayComboRow({
   const target = combo.missingPieces[0];
   if (!target) return null;
   return (
-    <li className="rounded-lg border px-2.5 py-2">
+    <li data-focus-row={String(combo.id)} className="rounded-lg border px-2.5 py-2">
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">
           <Link href={`/cards/${target.id}`} target="_blank" className="hover:underline">
@@ -858,11 +876,18 @@ function OneAwayComboRow({
           </Link>
         </span>
         {inDeck ? (
-          <span className="text-muted-foreground shrink-0 text-xs">In deck ✓</span>
+          <span
+            data-focus-slot="add"
+            tabIndex={-1}
+            className={`text-muted-foreground shrink-0 text-xs ${FOCUS_MARK_CLASS}`}
+          >
+            In deck ✓
+          </span>
         ) : (
           <Button
             size="xs"
             variant="secondary"
+            data-focus-slot="add"
             disabled={pending}
             aria-label={swapIn ? `Swap in ${target.name}…` : `Add ${target.name} to the deck`}
             onClick={onAdd}
@@ -877,7 +902,9 @@ function OneAwayComboRow({
           (inMaybe ? (
             <span
               data-slot="in-maybe"
-              className="text-muted-foreground inline-flex shrink-0 items-center text-xs pointer-coarse:min-h-11"
+              data-focus-slot="maybe"
+              tabIndex={-1}
+              className={`text-muted-foreground inline-flex shrink-0 items-center text-xs pointer-coarse:min-h-11 ${FOCUS_MARK_CLASS}`}
             >
               {MAYBE_COPY.inMaybe}
             </span>
@@ -885,6 +912,7 @@ function OneAwayComboRow({
             <Button
               size="xs"
               variant="secondary"
+              data-focus-slot="maybe"
               disabled={pendingMaybe}
               aria-label={MAYBE_COPY.buttonLabel(target.name)}
               onClick={onMaybe}

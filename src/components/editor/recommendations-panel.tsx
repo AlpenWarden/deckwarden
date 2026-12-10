@@ -112,6 +112,7 @@ import {
   ONLY_OWNED_LABEL,
   OWNED_DRAFT_HINT,
 } from "@/components/editor/owned-copy";
+import { FOCUS_MARK_CLASS, focusKeeperRef } from "./focus-keeper";
 import { useResolvedAdd } from "@/components/editor/use-resolved-add";
 import { BRACKET_COPY } from "@/lib/brackets/copy";
 import { formatUsd } from "@/lib/collection/ownership";
@@ -399,7 +400,9 @@ export function RecommendationsPanel({
   const shownHidden = hidden.filter(affordable);
 
   return (
-    <div className="p-3">
+    // Focus keeps its place when a row's button, a Save link or a row itself
+    // goes (LATER rows 560 and 565; ./focus-keeper.ts has the rule).
+    <div ref={focusKeeperRef} className="p-3">
       <GoalsLine
         brackets={brackets}
         goals={goals}
@@ -408,31 +411,36 @@ export function RecommendationsPanel({
         onFit={onFit}
         className="mb-1.5"
       />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Segmented label="Budget" options={BUDGET_OPTIONS} value={budget} onChange={setPick} />
-        <Button
-          variant="ghost"
-          size="xs"
-          onClick={() => setNonce((n) => n + 1)}
-          disabled={fetching || full}
-        >
-          Refresh
-        </Button>
+      {/* One focus row (no box of its own): when the Save link goes, focus
+          lands on the Budget choice it sat beside. */}
+      <div data-focus-row="budget" className="contents">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Segmented label="Budget" options={BUDGET_OPTIONS} value={budget} onChange={setPick} />
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => setNonce((n) => n + 1)}
+            disabled={fetching || full}
+          >
+            Refresh
+          </Button>
+        </div>
+        {canSaveBudget && (
+          <button
+            type="button"
+            data-focus-slot="save"
+            onClick={saveBudget}
+            className="text-foreground mt-1 cursor-pointer text-xs font-medium underline underline-offset-4 hover:no-underline pointer-coarse:min-h-11"
+          >
+            {BRACKET_COPY.saveBudget}
+          </button>
+        )}
       </div>
-      {canSaveBudget && (
-        <button
-          type="button"
-          onClick={saveBudget}
-          className="text-foreground mt-1 cursor-pointer text-xs font-medium underline underline-offset-4 hover:no-underline pointer-coarse:min-h-11"
-        >
-          {BRACKET_COPY.saveBudget}
-        </button>
-      )}
 
       {/* Deck total (SUGGEST-TOTAL): the Autofill sheet's field, under Budget,
           then what is left of it and, for a pick of the panel's own, its save.
           The lines sit under the field, so it never moves when they change. */}
-      <div data-slot="suggest-total" className="mt-1.5 space-y-1">
+      <div data-slot="suggest-total" data-focus-row="total" className="mt-1.5 space-y-1">
         <DeckTotalField
           quiet
           committed={total}
@@ -454,6 +462,7 @@ export function RecommendationsPanel({
         {canSaveTotal && (
           <button
             type="button"
+            data-focus-slot="save"
             onClick={saveTotal}
             className="text-foreground cursor-pointer text-xs font-medium underline underline-offset-4 hover:no-underline pointer-coarse:min-h-11"
           >
@@ -527,7 +536,11 @@ export function RecommendationsPanel({
             </button>
           </p>
           {showHidden && (
-            <ul aria-label="Hidden by your goals" className="mt-1 space-y-1.5">
+            <ul
+              aria-label="Hidden by your goals"
+              data-focus-list="hidden"
+              className="mt-1 space-y-1.5"
+            >
               {shownHidden.map((rec) => (
                 <SuggestionRow
                   key={rec.cardId}
@@ -593,7 +606,7 @@ export function RecommendationsPanel({
                   : "No suggestions right now."}
         </p>
       ) : (
-        <ul className="mt-1 space-y-1.5">
+        <ul data-focus-list="suggestions" className="mt-1 space-y-1.5">
           {shownRecs.map((rec) => (
             <SuggestionRow
               key={rec.cardId}
@@ -680,6 +693,7 @@ function SuggestionRow({
 
   return (
     <li
+      data-focus-row={rec.cardId}
       data-goals={hidden ? "hidden" : rec.conflicts?.length ? "flagged" : undefined}
       className={`rounded-lg border px-2.5 py-2 ${hidden ? "border-dashed" : ""}`}
     >
@@ -695,11 +709,18 @@ function SuggestionRow({
           <ConfidenceChip level={rec.confidence} />
         </button>
         {inDeck ? (
-          <span className="text-muted-foreground shrink-0 text-xs">In deck ✓</span>
+          <span
+            data-focus-slot="add"
+            tabIndex={-1}
+            className={`text-muted-foreground shrink-0 text-xs ${FOCUS_MARK_CLASS}`}
+          >
+            In deck ✓
+          </span>
         ) : (
           <Button
             size="xs"
             variant="secondary"
+            data-focus-slot="add"
             disabled={pending}
             aria-label={swapIn ? `Swap in ${rec.name}…` : `Add ${rec.name} to the deck`}
             onClick={onAdd}
@@ -723,7 +744,9 @@ function SuggestionRow({
             // On touch the line keeps the button's 44 px, so the row never moves under the finger.
             <span
               data-slot="in-maybe"
-              className="text-muted-foreground inline-flex shrink-0 items-center text-xs pointer-coarse:min-h-11"
+              data-focus-slot="maybe"
+              tabIndex={-1}
+              className={`text-muted-foreground inline-flex shrink-0 items-center text-xs pointer-coarse:min-h-11 ${FOCUS_MARK_CLASS}`}
             >
               {MAYBE_COPY.inMaybe}
             </span>
@@ -731,6 +754,7 @@ function SuggestionRow({
             <Button
               size="xs"
               variant="ghost"
+              data-focus-slot="maybe"
               disabled={pendingMaybe}
               aria-label={MAYBE_COPY.buttonLabel(rec.name)}
               onClick={onMaybe}

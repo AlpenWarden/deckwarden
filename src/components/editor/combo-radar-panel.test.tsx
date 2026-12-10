@@ -199,6 +199,42 @@ describe("ComboRadarPanel — With your commander (W9c)", () => {
     expect(screen.queryByRole("button", { name: "Suggest full list" })).toBeNull();
   });
 
+  it("LATER row 560: Add N pieces pressed from the keyboard leaves focus on the row's mark", async () => {
+    const { view } = renderPanel();
+    const addButton = await screen.findByRole("button", { name: "Add 2 pieces" });
+    addButton.focus();
+    fireEvent.keyDown(addButton, { key: "Enter" });
+    fireEvent.click(addButton);
+    await act(async () => {});
+    // The editor took both pieces: the button gives way to the mark.
+    view.rerender(
+      <ComboRadarPanel
+        adapter={adapter}
+        format={format}
+        deckId={null}
+        entries={[{ cardId: commander.id, zone: "commander", qty: 1 }]}
+        cards={new Map([[commander.id, toEditor(commander)]])}
+        inDeckQty={
+          new Map([
+            [commander.id, 1],
+            [pestermite.id, 1],
+            [exarch.id, 1],
+          ])
+        }
+        saveStatus="saved"
+        active
+        onAdd={() => undefined}
+        onAddPieces={() => undefined}
+      />,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const mark = screen.getByText("All pieces in deck ✓");
+    expect(mark.tabIndex).toBe(-1);
+    expect(document.activeElement).toBe(mark);
+  });
+
   it("every piece already in deck: no Add button, 'All pieces in deck ✓'", async () => {
     renderPanel({
       inDeckQty: new Map([

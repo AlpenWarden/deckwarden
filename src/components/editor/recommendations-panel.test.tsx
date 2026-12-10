@@ -314,6 +314,86 @@ describe("RecommendationsPanel — a saved deck (P3.2)", () => {
     expect(screen.queryByRole("button", { name: "Add Arcane Signet to the deck" })).toBeNull();
   });
 
+  it("LATER row 560: an Add pressed from the keyboard leaves focus on its mark, then on the next row's Add once the refreshed list drops the row", async () => {
+    const onAdd = vi.fn<Props["onAdd"]>(() => undefined);
+    const view = render(<RecommendationsPanel {...saved({ onAdd })} />);
+    await flush();
+    const addButton = screen.getByRole("button", { name: "Add Arcane Signet to the deck" });
+    addButton.focus();
+    fireEvent.keyDown(addButton, { key: "Enter" });
+    fireEvent.click(addButton);
+    await flush();
+    expect(onAdd).toHaveBeenCalledTimes(1);
+
+    // The editor took the card: the button gives way to the mark, and focus goes with it.
+    const grown = [...baseEntries, { cardId: rec.cardId, zone: "main", qty: 1 }];
+    const held = new Map([[rec.cardId, 1]]);
+    view.rerender(
+      <RecommendationsPanel
+        {...saved({ onAdd, entries: grown, inDeckQty: held, saveStatus: "saving" })}
+      />,
+    );
+    await flush();
+    const mark = screen.getByText("In deck ✓");
+    expect(document.activeElement).toBe(mark);
+    expect(mark.tabIndex).toBe(-1);
+
+    // The save settles and the next answer no longer lists the card: its row
+    // leaves, and focus lands on the same control of the row now in its place.
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        deckId: "deck-1",
+        count: 1,
+        owned: { requested: false, applied: false },
+        recommendations: [combo],
+      }),
+    }));
+    view.rerender(<RecommendationsPanel {...saved({ onAdd, entries: grown, inDeckQty: held })} />);
+    await flush();
+    await flush();
+    expect(screen.queryByText("In deck ✓")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Add Rings of Brighthearth to the deck" }),
+    );
+  });
+
+  it("LATER row 560: a pointer's Add puts focus on the mark and leaves it alone when the row goes", async () => {
+    const view = render(<RecommendationsPanel {...saved()} />);
+    await flush();
+    const addButton = screen.getByRole("button", { name: "Add Arcane Signet to the deck" });
+    fireEvent.pointerDown(addButton);
+    addButton.focus();
+    fireEvent.click(addButton);
+    await flush();
+    const grown = [...baseEntries, { cardId: rec.cardId, zone: "main", qty: 1 }];
+    const held = new Map([[rec.cardId, 1]]);
+    view.rerender(
+      <RecommendationsPanel
+        {...saved({ entries: grown, inDeckQty: held, saveStatus: "saving" })}
+      />,
+    );
+    await flush();
+    expect(document.activeElement).toBe(screen.getByText("In deck ✓"));
+
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        deckId: "deck-1",
+        count: 1,
+        owned: { requested: false, applied: false },
+        recommendations: [combo],
+      }),
+    }));
+    view.rerender(<RecommendationsPanel {...saved({ entries: grown, inDeckQty: held })} />);
+    await flush();
+    await flush();
+    expect(screen.queryByText("In deck ✓")).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("MAYBE-LIST: Maybe ends the sources line and parks the resolved card through the editor's onMaybe; a parked card reads In Maybe and keeps its Add", async () => {
     const onAdd = vi.fn<Props["onAdd"]>(() => undefined);
     const onMaybe = vi.fn<NonNullable<Props["onMaybe"]>>(() => undefined);
@@ -560,6 +640,24 @@ describe("RecommendationsPanel — goals (Y6a)", () => {
     expect(screen.queryByRole("button", { name: "Save as this deck's budget" })).toBeNull();
   });
 
+  it("LATER row 565: “Save as this deck's budget” pressed from the keyboard leaves focus on the Budget choice it sat beside", async () => {
+    const onGoalsChange = vi.fn();
+    const withTotal = { ...goals2, budget: { perCardUsd: 5, totalUsd: 150 } };
+    render(<RecommendationsPanel {...saved({ goals: withTotal, onGoalsChange })} />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    const link = screen.getByRole("button", { name: "Save as this deck's budget" });
+    link.focus();
+    fireEvent.keyDown(link, { key: "Enter" });
+    fireEvent.click(link);
+    await flush();
+    expect(onGoalsChange).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Save as this deck's budget" })).toBeNull();
+    const budget = screen.getByRole("group", { name: "Budget" });
+    expect(budget.contains(document.activeElement)).toBe(true);
+    expect((document.activeElement as HTMLElement).tabIndex).toBe(0);
+  });
+
   it("“N hidden by your goals · Show” — Show lists them with their reasons, Hide folds them; the list keeps its own rows", async () => {
     answer = {
       recommendations: [rec],
@@ -804,6 +902,37 @@ describe("RecommendationsPanel — a deck total (SUGGEST-TOTAL)", () => {
     expect(screen.queryByRole("button", { name: "Save $100 as this deck's total" })).toBeNull();
     expect(totalLine()!.textContent).toBe("$37.62 left for 98 more cards");
     expect(gets()).toHaveLength(2);
+  });
+
+  it("LATER row 565: “Save $100 as this deck's total” pressed from the keyboard leaves focus in the total's own field", async () => {
+    const onGoalsChange = vi.fn();
+    const goals = { v: 1 as const, targetLevel: 2 };
+    const view = render(
+      <RecommendationsPanel {...saved({ goals, estimate: at62, onGoalsChange })} />,
+    );
+    await flush();
+    fireEvent.change(field(), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set" }));
+    await flush();
+    const link = screen.getByRole("button", { name: "Save $100 as this deck's total" });
+    link.focus();
+    fireEvent.keyDown(link, { key: "Enter" });
+    fireEvent.click(link);
+    // The deck's total moves to the pick, and the link gives way.
+    view.rerender(
+      <RecommendationsPanel
+        {...saved({
+          goals: { ...goals, budget: { totalUsd: 100 } },
+          estimate: at62,
+          onGoalsChange,
+        })}
+      />,
+    );
+    await flush();
+    expect(screen.queryByRole("button", { name: "Save $100 as this deck's total" })).toBeNull();
+    const group = view.container.querySelector('[data-slot="suggest-total"]')!;
+    expect(group.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it("Not set over a saved total asks with no limit and offers Remove; a preset asks with what's left of it", async () => {
