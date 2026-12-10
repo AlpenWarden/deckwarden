@@ -124,7 +124,7 @@ export const CURVE_CONFIDENCE_FLOOR = 10;
  * line: they sat just under the rows the overstated gaps had held up, and
  * nothing here can judge a land. Suggestions now leave a land out unless a
  * combo with the list speaks for it (the engine's `offered`, the owner's
- * call on LATER row 487), which is the engine's rule and no part of the
+ * call on LATER row 604), which is the engine's rule and no part of the
  * ranker: six land rows are left on the 174 lists, each on a combo line,
  * with 0.7 0-mana spells per list and five or more of them on 9 lists.
  *
@@ -144,7 +144,7 @@ export const CURVE_CONFIDENCE_FLOOR = 10;
  * 8.2 %), where it also holds the 0-mana spells to one row in 25 against
  * two. A precon is short of the template only at mana values 0 and 1, so
  * that yardstick marks down any pull toward the cheap slots, and cannot
- * set the scale (LATER row 491).
+ * set the scale (LATER row 608).
  */
 export type CurveGap = "cards" | "share";
 

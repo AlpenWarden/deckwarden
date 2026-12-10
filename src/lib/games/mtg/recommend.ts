@@ -34,7 +34,7 @@ export const MTG_CURVE_TEMPLATE: readonly number[] = [2, 8, 13, 13, 10, 7, 5, 4]
  * cards they offer. A caller that hands none over gets the fields' answer,
  * as before: the list's own count, the Cut Coach, Swap in, Upgrade toward
  * and Autofill still do, like the curve chart beside them. They are one
- * reading of the list and move together (LATER row 488, with row 321).
+ * reading of the list and move together (LATER row 605, with row 321).
  */
 export function mtgIsLand(card: CurveCardInput): boolean {
   return card.primaryType === "Land" || (!!card.curveText && isLand(card.curveText));
