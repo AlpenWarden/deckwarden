@@ -142,6 +142,7 @@ export function ValidationPanel({
     );
   }
 
+  if (!progress && !problems.length) return null;
   const summary = [
     errors > 0 ? `${errors} problem${errors === 1 ? "" : "s"}` : "",
     warnings > 0 ? `${warnings} warning${warnings === 1 ? "" : "s"}` : "",
@@ -151,7 +152,7 @@ export function ValidationPanel({
 
   return (
     <div className="mt-2">
-      {progress !== null && (
+      {progress && (
         <p
           data-slot="progress-line"
           className="text-muted-foreground flex items-center gap-1.5 text-xs leading-5 font-medium"

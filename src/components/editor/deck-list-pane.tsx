@@ -136,6 +136,7 @@ import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
+import { BrandMark } from "@/components/brand-mark";
 import { AnalyticsPanel } from "@/components/deck/analytics-blocks";
 import { CompletionRing } from "@/components/deck/completion-ring";
 import { DeckGridView } from "@/components/deck/deck-grid-view";
@@ -214,6 +215,7 @@ interface DeckListPaneProps {
   /** PRECON-CHANGES: identity → the copies the list holds beyond the precon's; absent = no marks. */
   beyondPrecon?: ReadonlyMap<string, number>;
   /** FIRST-LIST: a hand-built deck's line, its counts and its words; absent = no line. */
+  swapReceipt?: ReactNode;
   firstList?: {
     changes: { outQty: number; inQty: number };
     words: { changed: (out: number, added: number) => string; none: string };
@@ -291,6 +293,7 @@ export function DeckListPane({
   preconChanges = null,
   onSeePreconChanges,
   beyondPrecon,
+  swapReceipt,
   firstList = null,
   onSeeFirstListChanges,
   beyondLabel,
@@ -353,7 +356,10 @@ export function DeckListPane({
   // the foreground); the label's text is unchanged.
   const sizeCount = max !== null ? `${total} / ${max}` : `${total}`;
   const sizeWords = toGo ? ` · ${toGo}` : " cards";
-  const progress = progressLine(deckProgress(entries, format), adapter.display.leaderNoun);
+  // The count by the ring already includes the deficit. An empty string
+  // filters progress-only issues without printing a second instruction.
+  const progress =
+    progressLine({ ...deckProgress(entries, format), toGo: 0 }, adapter.display.leaderNoun) ?? "";
 
   const { leader, rest, aside } = splitLeaderEntries(entries, format);
   const groups = groupDeckEntries(rest, cards, groupBy, sortBy, adapter.display.typeOrder);
@@ -438,6 +444,52 @@ export function DeckListPane({
   // Both prompts as one group: only while nothing stands between them (a
   // precon's or a first list's line, the pane's own error line).
   const startGroup = leaderEmpty && !listed && !precon && !firstList;
+
+  const browse =
+    startGroup && !error && browseLeads && !maybeItems.length && onAddCards
+      ? adapter.display.leaderBrowse
+      : null;
+  const sideDoors = doors
+    .filter((door) => door.kind === "paste" || leader.length === 0)
+    .map((door) =>
+      door.kind === "paste" && onPasteList ? (
+        <Button
+          key="paste"
+          variant="ghost"
+          size="sm"
+          className="min-h-8 pointer-coarse:min-h-11"
+          onClick={onPasteList}
+        >
+          {door.label}
+        </Button>
+      ) : door.kind === "precon" ? (
+        <Link
+          key="precon"
+          href={door.href}
+          className={cn(
+            buttonVariants({ variant: "ghost", size: "sm" }),
+            "min-h-8 pointer-coarse:min-h-11",
+          )}
+        >
+          {door.label}
+        </Link>
+      ) : door.kind === "surprise" && onSurprise ? (
+        <Button
+          key="surprise"
+          variant="ghost"
+          size="sm"
+          className="min-h-8 pointer-coarse:min-h-11"
+          disabled={rolling}
+          aria-busy={rolling || undefined}
+          onClick={onSurprise}
+        >
+          {rolling && (
+            <Spinner aria-hidden role={undefined} aria-label={undefined} className="size-3.5" />
+          )}
+          {door.label}
+        </Button>
+      ) : null,
+    );
 
   // View / Group / Sort: one row from md; on a phone Group and Sort sit in the popover (U4a).
   const viewControl = (
@@ -559,7 +611,7 @@ export function DeckListPane({
           issues={issues}
           cards={cards}
           onPreview={onPreview}
-          progress={progress}
+          progress={browse ? "" : progress}
           approvalAction={
             onShare ? (
               <button
@@ -576,7 +628,7 @@ export function DeckListPane({
         {bracket}
       </div>
 
-      {leaderZoneDef && (
+      {!browse && leaderZoneDef && (
         <LeaderZone
           zone={leaderZoneDef}
           items={leaderItems}
@@ -614,6 +666,7 @@ export function DeckListPane({
         />
       )}
 
+      {swapReceipt}
       {/* A quiet first screen (Y2a): nothing to view, group or sort yet.
           U3a: "View" is the group's name, not a label (Text / Grid says it).
           U4a: on a phone one row, View then a "Group · Sort" popover holding
@@ -652,13 +705,41 @@ export function DeckListPane({
         </p>
       )}
 
-      {!listed ? (
+      {browse ? (
+        <section
+          data-start=""
+          className="mt-4 rounded-xl border bg-card/60 px-3.5 py-5 md:px-[26px] md:py-[21px]"
+        >
+          <div className="flex items-center gap-3">
+            <BrandMark variant="shield" className="size-8 shrink-0" />
+            <div>
+              <h2 className="font-serif text-lg font-semibold">
+                Choose your {adapter.display.leaderNoun.toLowerCase()}
+              </h2>
+              <p className="text-muted-foreground text-sm">{adapter.display.startHint}</p>
+            </div>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link href={browse.href} onClick={onBrowseLeader} className={buttonVariants()}>
+              {browse.label}
+            </Link>
+            <Button variant="outline" data-add-cards="" onClick={onAddCards}>
+              Search cards
+            </Button>
+          </div>
+          {sideDoors.some(Boolean) && (
+            <div className="mt-[13px] flex flex-wrap gap-2 border-t pt-2 md:mt-[19px] md:pt-3">
+              {sideDoors}
+            </div>
+          )}
+        </section>
+      ) : !listed ? (
         // C8 copy fix (R1b): a phone has no "left" — R4 puts Search in a tab.
         <EmptyState
           // The group's second part (design idea 1): flush under the leader
           // zone's box, a hairline where its top edge was.
           className={startGroup && !error ? "rounded-t-none [border-top-style:solid]" : "mt-4"}
-          title="No cards yet"
+          title={leader.length && !maybeItems.length ? "Main deck empty" : "No cards yet"}
           hint={maybeItems.length > 0 ? MAYBE_COPY.emptyDeckHint : "Add them from Search."}
           mark
           action={emptyActions(
@@ -690,54 +771,7 @@ export function DeckListPane({
                   Add cards
                 </Button>
               ),
-              // The start doors (Y2b): a precon or a roll starts from nothing.
-              // Ghosts (FRESH-UI-EDITOR): the side doors beside the one primary.
-              ...doors
-                .filter((door) => door.kind === "paste" || leader.length === 0)
-                .map((door) =>
-                  door.kind === "paste" && onPasteList ? (
-                    <Button
-                      key="paste"
-                      variant="ghost"
-                      size="sm"
-                      className="pointer-coarse:min-h-11"
-                      onClick={onPasteList}
-                    >
-                      {door.label}
-                    </Button>
-                  ) : door.kind === "precon" ? (
-                    <Link
-                      key="precon"
-                      href={door.href}
-                      className={cn(
-                        buttonVariants({ variant: "ghost", size: "sm" }),
-                        "pointer-coarse:min-h-11",
-                      )}
-                    >
-                      {door.label}
-                    </Link>
-                  ) : door.kind === "surprise" && onSurprise ? (
-                    <Button
-                      key="surprise"
-                      variant="ghost"
-                      size="sm"
-                      className="pointer-coarse:min-h-11"
-                      disabled={rolling}
-                      aria-busy={rolling || undefined}
-                      onClick={onSurprise}
-                    >
-                      {rolling && (
-                        <Spinner
-                          aria-hidden
-                          role={undefined}
-                          aria-label={undefined}
-                          className="size-3.5"
-                        />
-                      )}
-                      {door.label}
-                    </Button>
-                  ) : null,
-                ),
+              ...sideDoors,
             ].filter(Boolean),
           )}
         />

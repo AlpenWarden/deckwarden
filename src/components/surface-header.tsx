@@ -93,10 +93,12 @@ export const HERO_CARD_SHADOW = "shadow-lg shadow-primary/25 dark:shadow-black/6
 
 export function SurfaceHeader({
   art = null,
+  onArtError,
   className,
 }: {
   /** The resolved crop, or null for the gradient alone. */
   art?: CardArt | null;
+  onArtError?: () => void;
   /** Height and spacing overrides (`h-*`, `mt-*`). */
   className?: string;
 }) {
@@ -124,6 +126,7 @@ export function SurfaceHeader({
           {/* eslint-disable-next-line @next/next/no-img-element -- Scryfall CDN hotlink by design (CLAUDE.md image rule); the credit sits beside it. */}
           <img
             src={art.url}
+            onError={onArtError}
             alt=""
             // Scryfall's art_crop nominal size. Inert for layout — the band's
             // height is explicit and the image is absolutely sized to it — but

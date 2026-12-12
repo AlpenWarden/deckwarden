@@ -27,6 +27,7 @@ export function SheetShell({
   phone,
   wide = false,
   tall = false,
+  fixed = false,
   initialFocus,
   finalFocus,
   onClose,
@@ -38,6 +39,8 @@ export function SheetShell({
   wide?: boolean;
   /** On phones: the full-height Drawer, so content that arrives later never moves its top. */
   tall?: boolean;
+  /** Keep the header still while the child scrolls its choices. */
+  fixed?: boolean;
   initialFocus?: SheetInitialFocus;
   finalFocus?: SheetFinalFocus;
   onClose: () => void;
@@ -73,7 +76,9 @@ export function SheetShell({
               <XIcon />
             </DrawerClose>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+          <div
+            className={`min-h-0 flex-1 px-4 pt-1 pb-[calc(1.5rem+env(safe-area-inset-bottom))] ${fixed ? "flex flex-col" : "overflow-y-auto"}`}
+          >
             {children}
           </div>
         </DrawerContent>
@@ -84,6 +89,7 @@ export function SheetShell({
     <Modal
       label={title}
       onClose={onClose}
+      fixed={fixed}
       wide={wide}
       initialFocus={initialFocus}
       finalFocus={finalFocus}

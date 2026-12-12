@@ -65,7 +65,8 @@ describe("DeckListPane — the bracket line's place", () => {
       ],
       slot,
     );
-    const validation = container.querySelector("[data-slot=progress-line]")!.parentElement!;
+    expect(container.querySelector("[data-slot=progress-line]")).toBeNull();
+    const validation = screen.getByText("1 problem").parentElement!;
     expect(validation.textContent).toContain("1 problem");
     expect(validation.nextElementSibling).toBe(screen.getByTestId("bracket"));
     const zone = screen.getAllByText("Kozilek, the Great Distortion")[0];
@@ -771,10 +772,10 @@ describe("DeckListPane — the empty deck's two prompts as one group (the review
       .filter((el) => el.className.includes(PRIMARY))
       .map((el) => el.textContent);
 
-  it("Commander: Browse commanders is the one primary, Add cards the outline beside the ghost doors, in the same tab order", () => {
+  it("Commander: Browse commanders is the one primary, Search cards the outline beside the ghost doors, in the same tab order", () => {
     const { container } = draft();
     expect(primaries(container)).toEqual(["Browse commanders"]);
-    const add = screen.getByRole("button", { name: "Add cards" });
+    const add = screen.getByRole("button", { name: "Search cards" });
     expect(add.className).toContain(OUTLINE);
     expect(add.className).not.toContain(PRIMARY);
     // Every action is still there, and Tab meets them in the order it always did.
@@ -782,32 +783,30 @@ describe("DeckListPane — the empty deck's two prompts as one group (the review
       [...container.querySelectorAll<HTMLElement>("a, button")].map((el) => el.textContent),
     ).toEqual([
       "Browse commanders",
-      "Search by name",
-      "Add cards",
+      "Search cards",
       "Paste a list",
       "Start from a precon",
       "Surprise me",
     ]);
   });
 
-  it("One Piece: Browse leaders is the one primary, Add cards the outline, Paste a list a ghost", () => {
+  it("One Piece: Browse leaders is the one primary, Search cards the outline, Paste a list a ghost", () => {
     const format = optcg.formats[0];
     const { container } = draft({ adapter: optcg, format, doors: startDoors(optcg, format) });
     expect(primaries(container)).toEqual(["Browse leaders"]);
-    expect(screen.getByRole("button", { name: "Add cards" }).className).toContain(OUTLINE);
+    expect(screen.getByRole("button", { name: "Search cards" }).className).toContain(OUTLINE);
     expect(screen.getByRole("button", { name: "Paste a list" })).toBeTruthy();
   });
 
-  it("both empty: one dashed outline, the leader's box open at the bottom and the list's box closing it under a hairline", () => {
-    draft();
-    const { leader, list } = boxes();
-    expect(leader.className).toContain("rounded-b-none");
-    expect(leader.className).toContain("border-b-0");
-    expect(list.className).toContain("rounded-t-none");
-    expect(list.className).toContain("[border-top-style:solid]");
-    expect(list.className).not.toContain("mt-4");
-    // The second part sits directly under the first: nothing stands between them.
-    expect(leader.closest("section")!.nextElementSibling).toBe(list);
+  it("joins the two starting points without a second search destination", () => {
+    const onAddCards = vi.fn();
+    const { container } = draft({ onAddCards });
+    const start = container.querySelector("[data-start]")!;
+    expect(start.textContent).toContain("Choose your commander");
+    expect(screen.queryByText("No cards yet")).toBeNull();
+    expect(screen.queryByText("Search by name")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Search cards" }));
+    expect(onAddCards).toHaveBeenCalledOnce();
   });
 
   // LATER row 574 (the owner's choice A, 2026-12-01): below md the summary row
@@ -872,7 +871,7 @@ describe("DeckListPane — the empty deck's two prompts as one group (the review
 
   it("a leader set: no group. The list's box is its own again, and Add cards leads where no Autofill door does", () => {
     draft({ entries, cards });
-    const list = screen.getByText("No cards yet").parentElement!;
+    const list = screen.getByText("Main deck empty").parentElement!;
     expect(list.className).toContain("mt-4");
     expect(list.className).not.toContain("rounded-t-none");
     expect(screen.getByRole("button", { name: "Add cards" }).className).toContain(PRIMARY);

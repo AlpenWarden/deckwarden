@@ -73,7 +73,7 @@ export function AmbientArt({
   art,
   swatches,
   appearance,
-  creditInset,
+  showCredit = true,
 }: {
   /** The resolved crop, or null for every artless state. */
   art: CardArt | null;
@@ -81,12 +81,8 @@ export function AmbientArt({
   swatches: readonly string[] | null;
   /** The reader's preference; null until hydration. */
   appearance: Appearance | null;
-  /**
-   * The credit chip's bottom offset (a CSS length; R4) — the editor lifts
-   * it above the phone's tab bar; the share page passes nothing and keeps
-   * the chip's own 0.5rem.
-   */
-  creditInset?: string;
+  /** Share already credits the crop on its banner. */
+  showCredit?: boolean;
 }) {
   const wanted = appearance?.backgroundArt ? art : null;
   // Previous-render pattern: a change of crop keeps the old one for its
@@ -183,16 +179,13 @@ export function AmbientArt({
           />
         )}
       </div>
-      {artOnScreen && (
-        <div className="pointer-events-none sticky bottom-0 z-20 h-0">
-          <p
-            data-slot="art-credit"
-            style={creditInset ? { bottom: creditInset } : undefined}
-            className="text-muted-foreground absolute bottom-2 left-3 max-w-[calc(100%-1rem)] rounded-md bg-(--ambient-credit) px-1.5 py-0.5 type-micro"
-          >
-            {current.credit}
-          </p>
-        </div>
+      {artOnScreen && showCredit && (
+        <p
+          data-slot="art-credit"
+          className="text-muted-foreground shrink-0 bg-(--ambient-credit) px-3 py-1 text-xs wrap-anywhere"
+        >
+          {current.credit}
+        </p>
       )}
     </>
   );

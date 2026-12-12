@@ -216,7 +216,6 @@ import { DetailsDialog, type DeckDetails } from "@/components/editor/details-dia
 import { EditorAttribution } from "@/components/editor/editor-attribution";
 import { EditorHeader } from "@/components/editor/editor-header";
 import {
-  EDITOR_CREDIT_INSET,
   EDITOR_TOAST_VIEWPORT_CLASS,
   EditorLayout,
   type EditorPane,
@@ -231,6 +230,7 @@ import { ExportDialog, ImportDialog } from "@/components/editor/import-export";
 import { ChangesSheet, PreconChangesSheet } from "@/components/editor/precon-changes-sheet";
 import { RecommendationsPanel } from "@/components/editor/recommendations-panel";
 import { SearchPane, type SearchPaneHandle } from "@/components/editor/search-pane";
+import { SwapReceipt, type LastSwap } from "@/components/editor/swap-receipt";
 import { SwapInSheet, SwapSheet } from "@/components/editor/swap-sheet";
 import { TargetFitSheet, type TargetFitApply } from "@/components/editor/target-fit-sheet";
 import { TargetUpSheet } from "@/components/editor/target-up-sheet";
@@ -1195,6 +1195,7 @@ export function DeckEditor({
         },
       },
     });
+    return id;
   }, []);
 
   // Showing a card flips the tool pane back to Card (P3.2). Two channels
@@ -1424,6 +1425,16 @@ export function DeckEditor({
   // printing, place — so an edit made in between survives. The preview
   // follows the new card; `quiet` (a panel's swap-in) keeps the tab, as the
   // panels' adds do.
+  const [lastSwap, setLastSwap] = useState<LastSwap | null>(null);
+  // A later edit permanently retires the receipt, even if a second edit
+  // brings the quantity back. Dismiss its matching Undo as well.
+  if (lastSwap?.status === "ready" && lastSwap.undo.conflict(entries)) {
+    setLastSwap({ ...lastSwap, status: "changed" });
+  }
+  useLayoutEffect(() => {
+    if (lastSwap && lastSwap.status !== "ready") toast.close(lastSwap.toastId);
+  }, [lastSwap]);
+
   const swapOne = useCallback(
     (out: EditorCard, incoming: EditorCard, quiet = false): string | undefined => {
       const mainZone = format?.zones.find((z) => !z.isLeaderZone);
@@ -1434,19 +1445,37 @@ export function DeckEditor({
       const { entries: from, left } = leaveForDeck(format, before, mainZone.id, [incoming.id]);
       const result = swapCard(from, format, mainZone.id, out.id, incoming.id);
       if (result.error || index < 0) return result.error ?? "That card isn't in the deck anymore";
-      setCards((prev) => (prev.has(incoming.id) ? prev : new Map(prev).set(incoming.id, incoming)));
+      const selected = cards.get(incoming.id) ?? incoming;
+      const printing = left[0]?.entry.printingId;
+      if (printing && !from.some((e) => e.cardId === incoming.id)) {
+        result.entries = setPrinting(result.entries, incoming.id, printing);
+      }
       const error = applyEdit(result);
       if (error) return error;
-      if (quiet) setPreview(incoming);
-      else showCard(incoming);
-      notify(
+      setCards((prev) => (prev.has(incoming.id) ? prev : new Map(prev).set(incoming.id, incoming)));
+      if (quiet) setPreview(selected);
+      else showCard(selected);
+      const undo = undoFor(before, incoming.name, () => {
+        setLastSwap((prev) => (prev?.undo === undo ? { ...prev, status: "restored" } : prev));
+      });
+      const toastId = notify(
         `Swapped ${out.name} → ${incoming.name}`,
-        undoFor(before, incoming.name),
+        undo,
         left.length > 0 ? MAYBE_COPY.leftMaybe : undefined,
       );
+      setLastSwap({
+        incoming: {
+          card: selected,
+          printingId: result.entries.find((e) => e.cardId === incoming.id)?.printingId,
+        },
+        outgoing: { card: cards.get(out.id) ?? out, printingId: before[index].printingId },
+        undo,
+        toastId,
+        status: "ready",
+      });
       return undefined;
     },
-    [format, applyEdit, undoFor, showCard, notify],
+    [format, cards, applyEdit, undoFor, showCard, notify],
   );
   const handleSwap = useCallback(
     (out: EditorCard, wire: CardWire) => swapOne(out, toEditorCard(wire)),
@@ -3080,11 +3109,12 @@ export function DeckEditor({
           rolling={rolling}
           onShare={offerShare && share ? openShare : undefined}
           bracket={
+            bracketRead &&
             bracketCtx && (
               <BracketLine
                 adapter={load.adapter}
                 read={bracketRead}
-                ctx={bracketCtx}
+                ctx={{ ...bracketCtx, hideDeficit: true }}
                 facts={bracketFacts.state}
                 onRetry={bracketFacts.retry}
                 onWhy={openBracket}
@@ -3103,6 +3133,7 @@ export function DeckEditor({
           preconChanges={preconDiff}
           onSeePreconChanges={openPreconChanges}
           beyondPrecon={preconBeyond}
+          swapReceipt={lastSwap && <SwapReceipt key={lastSwap.toastId} swap={lastSwap} />}
           firstList={firstListDiff ? { changes: firstListDiff, words: firstListWords } : null}
           onSeeFirstListChanges={openFirstListChanges}
           beyondLabel={preconDiff ? undefined : firstListWords.mark}
@@ -3129,13 +3160,8 @@ export function DeckEditor({
       sheetTitle={preview?.name ?? null}
       sheetKey={preview?.id ?? null}
       ambient={
-        // Last child of the layout on purpose: the credit chip's sticky row sits at the surface's end (R2).
-        <AmbientArt
-          art={leaderArt}
-          swatches={swatches}
-          appearance={appearance}
-          creditInset={EDITOR_CREDIT_INSET}
-        />
+        // Last child of the layout on purpose: the credit band sits at the surface's end (R2).
+        <AmbientArt art={leaderArt} swatches={swatches} appearance={appearance} />
       }
     />
   );

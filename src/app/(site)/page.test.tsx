@@ -199,6 +199,8 @@ describe("home (U5, home B)", () => {
     ).toEqual([
       ["Build a deck", "/decks/new"],
       ["Browse commanders", "/commanders"],
+      ["Commanders", "/commanders"],
+      ["Leaders", "/leaders"],
     ]);
     expect(build).toMatch(/<a[^>]*class="[^"]*\bh-14\b[^"]*"[^>]*href="\/decks\/new"/);
     const tiles = doors.slice(doors.indexOf('aria-label="Choose your game"'));

@@ -202,33 +202,17 @@ describe("AmbientArt credit width (LATER row 469)", () => {
     fireEvent.load(crops()[0]);
     const classes = (chip() as HTMLElement).className.split(/\s+/);
     expect(classes).not.toContain("whitespace-nowrap");
-    expect(classes).toContain("left-3");
-    // Its left offset (12 px) and 4 px more: never past the right edge.
-    expect(classes).toContain("max-w-[calc(100%-1rem)]");
+    expect(classes).toContain("wrap-anywhere");
     // The whole line is still the chip's text: artist and © (the attribution rule).
     expect(chip()?.textContent).toBe(`Art: ${twoArtists} · ™ & © Wizards of the Coast`);
   });
 });
 
-describe("AmbientArt creditInset (R4)", () => {
-  it("lifts the chip by the given length; nothing inline without it", () => {
-    const { rerender } = render(
-      <AmbientArt art={art("https://cards.scryfall.io/a.jpg")} swatches={MANA} appearance={ON} />,
-    );
-    fireEvent.load(crops()[0]);
-    const plain = chip() as HTMLElement;
-    expect(plain.style.bottom).toBe("");
-    expect(plain.className).toContain("bottom-2");
-    rerender(
-      <AmbientArt
-        art={art("https://cards.scryfall.io/a.jpg")}
-        swatches={MANA}
-        appearance={ON}
-        creditInset="calc(var(--editor-bottom-inset, 0px) + 0.5rem)"
-      />,
-    );
-    expect((chip() as HTMLElement).style.bottom).toBe(
-      "calc(var(--editor-bottom-inset, 0px) + 0.5rem)",
-    );
-  });
+it("reserves a credit line unless the banner already credits the artist", () => {
+  const props = { art: art("https://cards.scryfall.io/a.jpg"), swatches: MANA, appearance: ON };
+  const { rerender } = render(<AmbientArt {...props} />);
+  fireEvent.load(crops()[0]);
+  expect(chip()?.className).toContain("shrink-0");
+  rerender(<AmbientArt {...props} showCredit={false} />);
+  expect(chip()).toBeNull();
 });

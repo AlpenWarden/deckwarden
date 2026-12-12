@@ -127,9 +127,6 @@ export const EDITOR_TOAST_VIEWPORT_CLASS = cn(
   "bottom-[calc(max(var(--editor-bottom-inset),var(--keyboard-inset,0px))_+_1rem)] z-60",
 );
 
-/** R2's credit chip: 0.5rem above the bar (the chip's own `bottom-2`, plus the inset). */
-export const EDITOR_CREDIT_INSET = "calc(var(--editor-bottom-inset, 0px) + 0.5rem)";
-
 // pb-8: the last content of a pane can scroll clear of R2's credit chip
 // (28 px, bottom-left, over the pane's last rows) — the R2 block's observed
 // overlap; on phones the chip spans the whole pane width, so it matters.
@@ -262,7 +259,7 @@ export function EditorLayout({
   return (
     <div
       className={cn(
-        "relative isolate flex h-[calc(100dvh-var(--site-header-height))] flex-col",
+        "relative isolate flex h-[calc(100dvh-var(--site-header-height))] flex-col pb-(--editor-bottom-inset)",
         EDITOR_BOTTOM_INSET_CLASS,
       )}
       data-game={gameId}
@@ -279,7 +276,7 @@ export function EditorLayout({
         value={activePane}
         onValueChange={(value) => onActivePaneChange(value as EditorPane)}
         data-pane={activePane}
-        className="group/panes min-h-0 flex-1 gap-0 pb-(--editor-bottom-inset) md:grid md:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)] wide:grid-cols-[minmax(18rem,20rem)_minmax(0,1fr)_minmax(18rem,20rem)]"
+        className="group/panes min-h-0 flex-1 gap-0 md:grid md:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)] wide:grid-cols-[minmax(18rem,20rem)_minmax(0,1fr)_minmax(18rem,20rem)]"
       >
         {section(
           "search",

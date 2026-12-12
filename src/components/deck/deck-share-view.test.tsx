@@ -137,7 +137,25 @@ describe("DeckShareView — the artwork header", () => {
         "a[data-slot=button], button[data-slot=button], button[data-slot=dropdown-menu-trigger]",
       ),
     ].map((el) => el.textContent);
-    expect(actions).toEqual(["♡ Like", "Bookmark", "Fork", "Copy decklist", "Buy this deck"]);
+    expect(actions).toEqual(["Copy decklist", "Buy this deck", "Fork", "Bookmark", "♡ Like"]);
+  });
+
+  it("keeps the full card and promotes Fork for a signed-in visitor when the crop fails", () => {
+    render(
+      <DeckShareView
+        deck={deck}
+        cards={cards}
+        author={author}
+        art={ART}
+        viewer={{ liked: false, bookmarked: false }}
+      />,
+    );
+    fireEvent.error(band()!.querySelector("img")!);
+    expect(band()?.dataset.banner).toBe("gradient");
+    expect(document.querySelector("[data-slot=header-leader]")).toBeTruthy();
+    const group = document.querySelector("[data-slot=public-actions]")!;
+    expect(group.querySelector("button")?.textContent).toBe("Fork");
+    expect(group.textContent).not.toContain("Sign in to");
   });
 
   it("an account owner (isOwner, no claim token) gets the owner's row instead (Y5, D6)", () => {
@@ -254,6 +272,7 @@ describe("DeckShareView — the sign-in prompts (X1, REC-1)", () => {
   it("signed out: Like, Bookmark and Fork link /account with this deck's path as next", () => {
     render(<DeckShareView deck={deck} cards={cards} author={author} />);
     const found = prompts(screen.getByRole("banner"));
+    for (const action of found) expect(action.getAttribute("aria-description")).toBe(action.title);
     // Button render={<Link/>} keeps role button (the W4 gotcha) — real anchors still.
     expect(found.map((el) => [el.tagName, el.getAttribute("href"), el.title])).toEqual([
       ["A", "/account?next=%2Fd%2Fuwvrnv2pv4t6", "Sign in to like decks"],
@@ -354,7 +373,7 @@ describe("DeckShareView — F12", () => {
     expect(img.className).toContain(HERO_CARD_SHADOW);
     // The card column rises into the band from md; the title column sits beside it.
     const column = leader.closest("[data-slot=header-leader]")!.parentElement!;
-    expect(column.className).toBe(DECK_HEADER.cards);
+    expect(column.className).not.toContain("md:-mt-28");
     expect(column.parentElement!.className).toBe(DECK_HEADER.grid);
     // 16 px gutters, not the comp's 24 (LATER row 177): at 768 the title column
     // is 504 px and the owner's row (492) stays one line like the visitor's.
@@ -639,12 +658,12 @@ describe("DeckShareView — precon chrome (W8b, D7)", () => {
       ),
     ].map((el) => el.textContent);
     expect(actions).toEqual([
-      "♡ Like",
-      "Bookmark",
       "Start from this precon",
-      "Fork",
       "Copy decklist",
       "Buy this deck",
+      "Fork",
+      "Bookmark",
+      "♡ Like",
     ]);
   });
 
@@ -855,11 +874,11 @@ describe("DeckShareView — at the table (Y5, WAVE4 D6)", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
     expect(visitorRow(screen.getByRole("banner"))).toEqual([
-      "♡ Like",
-      "Bookmark",
-      "Fork",
       "Copy decklist",
       "Buy this deck",
+      "Fork",
+      "Bookmark",
+      "♡ Like",
     ]);
   });
 

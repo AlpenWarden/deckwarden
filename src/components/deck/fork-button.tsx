@@ -24,11 +24,13 @@ export function ForkButton({
   deckId,
   signedIn,
   signInHref = "/account",
+  primary = false,
 }: {
   deckId: string;
   signedIn: boolean;
   /** Where the signed-out button leads: /account, with the way back when the caller has one. */
   signInHref?: string;
+  primary?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -38,7 +40,8 @@ export function ForkButton({
     return (
       <Button
         nativeButton={false}
-        variant="outline"
+        variant="ghost"
+        aria-description="Sign in to fork decks"
         size="sm"
         title="Sign in to fork decks"
         render={<Link href={signInHref} />}
@@ -67,7 +70,7 @@ export function ForkButton({
   return (
     <>
       <Button
-        variant="outline"
+        variant={primary ? "default" : "outline"}
         size="sm"
         disabled={busy}
         title="Copy this deck into your account, with credit"

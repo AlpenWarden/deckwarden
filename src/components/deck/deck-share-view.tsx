@@ -292,6 +292,8 @@ export function DeckShareView({
   // The Copy confirmation (F12): the shared hook — a nonce replays the
   // check and restarts the reset timer.
   const copy = useCopyToClipboard();
+  const [failedArt, setFailedArt] = useState<string | null>(null);
+  const banner = art?.url === failedArt ? null : art;
   // The Why sheet (Y5): read-only here; a Drawer on phones, a Modal from md.
   const [whyOpen, setWhyOpen] = useState(false);
   const tier = useTier();
@@ -511,7 +513,11 @@ export function DeckShareView({
             its visible credit, or the accent gradient; 280 px from md since
             U6 (D7, direction B), the leader's card rising into its lower-left
             edge and the title column beside it. */}
-        <SurfaceHeader art={art} className={SURFACE_BAND.deck} />
+        <SurfaceHeader
+          art={banner}
+          onArtError={banner ? () => setFailedArt(banner.url) : undefined}
+          className={banner ? SURFACE_BAND.deck : "h-3 md:h-4"}
+        />
         <div className={leaderItems.length > 0 ? DECK_HEADER.grid : undefined}>
           {leaderItems.length > 0 && (
             // The leader leads (U6): the full card is the header's first
@@ -519,7 +525,7 @@ export function DeckShareView({
             // U8's hero shadow with CardImage's frame (the hover ring and the
             // 2 px lift). A click opens the card's page; a validation ring and
             // its words (R6) ride the button, as they did in the leader zone.
-            <div className={DECK_HEADER.cards}>
+            <div className={banner ? DECK_HEADER.cards : "relative mt-4 flex gap-3"}>
               {leaderItems.map(({ entry, card }) => {
                 const level = severity.get(card.id);
                 const levelId = level ? `${idPrefix}-${entry.cardId}` : undefined;
@@ -683,41 +689,56 @@ export function DeckShareView({
                 />
               </div>
             ) : (
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <EngagementButtons
-                  deckId={deck.id}
-                  likesCount={deck.likesCount}
-                  viewer={viewer}
-                  signInHref={signInHref}
-                />
-                {/* The primary CTA on a product page (W8b, REC-4): seed a DRAFT —
-              no row minted until the first real edit — beside Fork, which
-              stays the signed-in copy path. */}
-                {precon && (
+              <div
+                className="mt-3 rounded-xl border bg-card/70 px-3.5 py-2 md:py-3"
+                data-slot="public-actions"
+              >
+                <div className="flex flex-wrap items-center gap-2 [&_a]:min-h-11 [&_button]:min-h-11 md:pointer-fine:[&_a]:min-h-8 md:pointer-fine:[&_button]:min-h-8">
+                  {precon && (
+                    <Button
+                      nativeButton={false}
+                      size="sm"
+                      render={<Link href={`/decks/new?game=${adapter.id}&from=${precon.slug}`} />}
+                    >
+                      Start from this precon
+                    </Button>
+                  )}
+
+                  {viewer && <ForkButton deckId={deck.id} signedIn primary={!precon} />}
                   <Button
-                    nativeButton={false}
+                    variant={viewer || precon ? "outline" : "default"}
                     size="sm"
-                    render={<Link href={`/decks/new?game=${adapter.id}&from=${precon.slug}`} />}
+                    onClick={() => copy.copy(decklist())}
                   >
-                    Start from this precon
+                    Copy decklist
                   </Button>
-                )}
-                <ForkButton deckId={deck.id} signedIn={viewer !== null} signInHref={signInHref} />
-                <Button variant="outline" size="sm" onClick={() => copy.copy(decklist())}>
-                  Copy decklist
-                </Button>
-                {/* Buy menu (W7, D6) — only for games whose adapter declares buy. */}
-                {adapter.capabilities.buy && (
-                  <BuyDeckMenu
-                    buy={adapter.capabilities.buy}
-                    entries={countedEntries(entries, format)}
-                    cards={cardMap}
-                    owned={owned}
-                  />
-                )}
-                {/* Copy confirmation (F12): a live slot at the row's end — the check
-              plays once (keyed by nonce) and the slot clears after COPY_RESET_MS. */}
-                <CopyStatus copy={copy} />
+                  {adapter.capabilities.buy && (
+                    <BuyDeckMenu
+                      buy={adapter.capabilities.buy}
+                      entries={countedEntries(entries, format)}
+                      cards={cardMap}
+                      owned={owned}
+                    />
+                  )}
+
+                  <div className="flex w-full flex-wrap items-center gap-1 border-t pt-1.5 md:ml-auto md:w-auto md:border-0 md:pt-0">
+                    {!viewer && (
+                      <>
+                        <span className="text-muted-foreground text-xs">Sign in to</span>
+                        <ForkButton deckId={deck.id} signedIn={false} signInHref={signInHref} />
+                      </>
+                    )}
+                    <EngagementButtons
+                      deckId={deck.id}
+                      likesCount={deck.likesCount}
+                      viewer={viewer}
+                      signInHref={signInHref}
+                    />
+                  </div>
+                </div>
+                <div className="flex min-h-5 items-center">
+                  <CopyStatus copy={copy} />
+                </div>
               </div>
             )}
           </div>
@@ -862,7 +883,7 @@ export function DeckShareView({
         />
       )}
       {/* Last child on purpose: the credit chip's sticky row sits at main's end (R2). */}
-      <AmbientArt art={art} swatches={swatches} appearance={appearance} />
+      <AmbientArt showCredit={false} art={banner} swatches={swatches} appearance={appearance} />
     </main>
   );
 }

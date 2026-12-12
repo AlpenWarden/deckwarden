@@ -92,6 +92,7 @@ export function BracketLine({
     );
   }
   const view = bracketLineView(brackets, read, ctx, facts);
+  if (!view.text && !view.action) return null;
   const lead = bracketLineLead(view);
   const level = lead !== null && read.status !== "draft" && read.status !== "blocked";
   return (

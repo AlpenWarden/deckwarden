@@ -258,6 +258,7 @@ export function mtgBracketLine(read: BracketRead, ctx: BracketLineContext<MtgAtt
   if (read.status === "blocked") return blockedLine(read, ctx);
   if (read.status === "draft") {
     const found = foundSoFar(read, ctx);
+    if (ctx.hideDeficit) return found ? `${NOUN}: ${found} so far` : "";
     return `${NOUN}: ${ctx.progress ?? "add more cards"}${found ? ` · ${found} so far` : ""}`;
   }
   const voice: Voice = ctx.voice ?? "owner";

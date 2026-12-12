@@ -801,6 +801,8 @@ export interface BracketLineContext<A = Record<string, unknown>> {
    * src/lib/decks/progress.ts owns the phrase); null when not a draft.
    */
   progress: string | null;
+  /** Editor only, when the size meter already spells out how many to add. */
+  hideDeficit?: boolean;
   /**
    * The player's declared level (Y4b, decks.goals.targetLevel); null or
    * absent = not set. The line shows it beside the read, never instead of it.

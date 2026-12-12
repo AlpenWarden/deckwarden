@@ -30,6 +30,7 @@ export function Modal({
   label,
   onClose,
   wide = false,
+  fixed = false,
   initialFocus,
   finalFocus,
   children,
@@ -38,6 +39,7 @@ export function Modal({
   onClose: () => void;
   /** List-heavy dialogs (P3.6 history/diff) get a wider panel. */
   wide?: boolean;
+  fixed?: boolean;
   /** Where focus lands on open (Y6a: the Why sheet opened at Your target); absent = Base UI's default. */
   initialFocus?: ComponentProps<typeof DialogContent>["initialFocus"];
   /** Where focus goes on close (Y7b: the swap sheets), over the context's; absent = the context's. */
@@ -57,6 +59,7 @@ export function Modal({
         initialFocus={initialFocus}
         className={cn(
           "flex max-h-[85dvh] flex-col gap-3 overflow-y-auto text-base",
+          fixed && "h-[80dvh] overflow-hidden",
           wide ? "sm:max-w-2xl" : "sm:max-w-lg",
         )}
       >

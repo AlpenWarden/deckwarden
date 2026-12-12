@@ -271,7 +271,7 @@ describe("DeckEditor (draft) across the tiers", () => {
     expect(saveStatus()).toBe("saved");
 
     // Add cards (the summary row's, phone-only) → Search active, the box focused.
-    fireEvent.click(screen.getAllByRole("button", { name: "Add cards" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Search cards" })[0]);
     expect(screen.getByRole("tab", { name: "Search" }).getAttribute("aria-selected")).toBe("true");
     const input = screen.getByRole("combobox", { name: "Card search" });
     expect(document.activeElement).toBe(input);
@@ -727,7 +727,7 @@ describe("DeckEditor — a commander add returns the phone to the Deck pane (P2.
   async function withResults(width: number) {
     stubViewport(width);
     render(<DeckEditor deckId={null} draftGame="mtg" draftFormat="commander" />);
-    if (width < 768) fireEvent.click(screen.getAllByRole("button", { name: "Add cards" })[0]);
+    if (width < 768) fireEvent.click(screen.getAllByRole("button", { name: "Search cards" })[0]);
     const input = screen.getByRole("combobox", { name: "Card search" });
     fireEvent.change(input, { target: { value: "sol" } });
     await settle();
@@ -1166,7 +1166,7 @@ describe("DeckEditor — Start from this precon (W8b)", () => {
       deck
         .querySelector("[data-slot=status-slot] [data-slot=bracket-line]")
         ?.getAttribute("data-status"),
-    ).toBe("empty");
+    ).toBeUndefined();
 
     release();
     await pollFor(() => within(deck).queryAllByText("Atraxa, Praetors' Voice")[0] ?? null);
@@ -1563,9 +1563,7 @@ describe("DeckEditor — Build around this combo (X3)", () => {
       stubViewport(1440);
       render(comboDraft());
       await pollFor(() =>
-        bracketLine()?.textContent === "Bracket: add 98 more cards · 1 combo so far Why?"
-          ? bracketLine()
-          : null,
+        bracketLine()?.textContent === "Bracket: 1 combo so far Why?" ? bracketLine() : null,
       );
       expect(factsGets().map(([url]) => String(url))).toEqual([
         `/api/combos/complete?game=mtg&ids=${[kiki.id, conscripts.id].sort().join(",")}`,
@@ -2033,7 +2031,7 @@ describe("DeckEditor — Autofill review sheet + doors (W9b/W9c)", () => {
     fetchMock.mockImplementation(autofillRoute);
     stubViewport(1440);
     render(<DeckEditor deckId={null} draftGame="mtg" draftFormat="commander" />);
-    await pollFor(() => within(section("Deck list")).queryByText("No cards yet"));
+    await pollFor(() => within(section("Deck list")).queryByText("Choose your commander"));
     expect(screen.queryByRole("button", { name: "Autofill a starter shell" })).toBeNull();
   });
 
@@ -2252,7 +2250,7 @@ describe("DeckEditor — Autofill review sheet + doors (W9b/W9c)", () => {
     fetchMock.mockImplementation(collectorRoute(() => summary(2400)));
     stubViewport(1440);
     render(<DeckEditor deckId={null} draftGame="mtg" draftFormat="commander" />);
-    await pollFor(() => within(section("Deck list")).queryByText("No cards yet"));
+    await pollFor(() => within(section("Deck list")).queryByText("Choose your commander"));
     await settle(1500);
     await act(async () => {});
     expect(collectionAsks()).toEqual(["GET /api/collection"]);
@@ -2599,7 +2597,7 @@ describe("DeckEditor — an honest first screen (Y2a)", () => {
     expect(slot().textContent).toBe("Draft");
     expect(slot().getAttribute("title")).toBe("Saves on your first change");
     expect(slot().querySelector("svg")).toBeNull();
-    expect(progressLine()?.textContent).toBe("Choose a commander · 100 to go");
+    expect(progressLine()).toBeNull();
     // U4a: the count is its own span inside the label; the label's words are unchanged.
     expect(section("Deck list").querySelector("[data-slot=deck-size]")?.textContent).toBe(
       "0 / 100 · 100 to go",
@@ -2609,14 +2607,14 @@ describe("DeckEditor — an honest first screen (Y2a)", () => {
     expect(screen.queryByText(/The Warden approves/)).toBeNull();
     expect(screen.queryByRole("group", { name: "View" })).toBeNull();
     expect(screen.queryByRole("group", { name: "Sort" })).toBeNull();
-    expect(within(section("Deck list")).getAllByRole("button", { name: "Add cards" })).toHaveLength(
-      1,
-    );
+    expect(
+      within(section("Deck list")).getAllByRole("button", { name: "Search cards" }),
+    ).toHaveLength(1);
     // An unseeded draft has nothing to keep.
     expect(screen.queryByRole("button", { name: "Keep this deck" })).toBeNull();
 
     // The first real edit: Unsaved…, then one create, and the draft is over.
-    fireEvent.click(within(section("Deck list")).getByRole("button", { name: "Add cards" }));
+    fireEvent.click(within(section("Deck list")).getByRole("button", { name: "Search cards" }));
     const input = screen.getByRole("combobox", { name: "Card search" });
     fireEvent.change(input, { target: { value: "sol" } });
     await settle();
@@ -2631,14 +2629,14 @@ describe("DeckEditor — an honest first screen (Y2a)", () => {
     expect(slot().querySelector("svg")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: /^Deck/ }));
     expect(screen.getByRole("group", { name: "View" })).toBeTruthy();
-    expect(progressLine()?.textContent).toBe("Choose a commander · 99 to go");
+    expect(progressLine()?.textContent).toBe("Choose a commander");
   });
 
   it("One Piece says its own progress through its adapter", () => {
     stubViewport(1440);
     render(<DeckEditor deckId={null} draftGame="optcg" draftFormat="standard" />);
     expect(slot().textContent).toBe("Draft");
-    expect(progressLine()?.textContent).toBe("Choose a leader · 50 to go");
+    expect(progressLine()).toBeNull();
     expect(section("Deck list").querySelector("[data-slot=deck-size]")?.textContent).toBe(
       "0 / 50 · 50 to go",
     );
@@ -2653,7 +2651,7 @@ describe("DeckEditor — an honest first screen (Y2a)", () => {
     const keep = await pollFor(() => screen.queryByRole("button", { name: "Keep this deck" }));
     expect(slot().textContent).toBe("Draft · saves on edit");
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
-    expect(progressLine()?.textContent).toBe("96 to go");
+    expect(progressLine()).toBeNull();
     await settle(1500);
     expect(posts()).toBe(0);
 
@@ -3110,9 +3108,9 @@ describe("DeckEditor — start doors, draft Suggestions, the first approval (Y2b
   const list = () => within(section("Deck list"));
   /** The empty list's action row, in order: what each control is and says. */
   const emptyActions = () => {
-    const title = list().getByText("No cards yet");
-    const row = title.parentElement!.lastElementChild!.firstElementChild as HTMLElement;
-    return [...row.children].map((el) =>
+    const start = section("Deck list").querySelector("[data-start]");
+    const row = start ?? list().getByText("Main deck empty").parentElement!;
+    return [...row.querySelectorAll("button,a")].map((el) =>
       el.tagName === "A" ? `${el.textContent} → ${el.getAttribute("href")}` : el.textContent,
     );
   };
@@ -3121,7 +3119,8 @@ describe("DeckEditor — start doors, draft Suggestions, the first approval (Y2b
     stubViewport(1440);
     render(<DeckEditor deckId={null} draftGame="mtg" draftFormat="commander" />);
     expect(emptyActions()).toEqual([
-      "Add cards",
+      "Browse commanders → /commanders",
+      "Search cards",
       "Paste a list",
       "Start from a precon → /precons",
       "Surprise me",
@@ -3135,7 +3134,7 @@ describe("DeckEditor — start doors, draft Suggestions, the first approval (Y2b
   it("One Piece: Paste a list only — no precon, no Surprise me; Browse leaders stays in the leader zone", () => {
     stubViewport(1440);
     render(<DeckEditor deckId={null} draftGame="optcg" draftFormat="standard" />);
-    expect(emptyActions()).toEqual(["Add cards", "Paste a list"]);
+    expect(emptyActions()).toEqual(["Browse leaders → /leaders", "Search cards", "Paste a list"]);
     expect(list().getByRole("link", { name: /Browse leaders/ })).toBeTruthy();
   });
 
@@ -3308,7 +3307,8 @@ describe("DeckEditor — start doors, draft Suggestions, the first approval (Y2b
       expect(slot().textContent).toBe("Draft");
       expect(window.location.pathname).toBe("/decks/new");
       expect(emptyActions()).toEqual([
-        "Add cards",
+        "Browse commanders → /commanders",
+        "Search cards",
         "Paste a list",
         "Start from a precon → /precons",
         "Surprise me",
@@ -3517,7 +3517,7 @@ describe("DeckEditor — the bracket line and its Why sheet (Y4a)", () => {
 
     // Wastes 99 → 98: the same id set — a draft line at once, no new ask.
     fireEvent.click(within(section("Deck list")).getByRole("button", { name: "One fewer Wastes" }));
-    expect(line()!.textContent).toBe("Bracket: add 1 more card");
+    expect(line()).toBeNull();
     await settle(2000);
     await act(async () => {});
     expect(factsGets()).toHaveLength(1);
@@ -3610,16 +3610,10 @@ describe("DeckEditor — the bracket line and its Why sheet (Y4a)", () => {
     });
     stubViewport(1440);
     render(<DeckEditor deckId="deck-1" />);
-    await pollFor(() => screen.queryByText("Choose a commander · 1 to go"));
+    await pollFor(() => screen.queryByText("Choose a commander"));
     await settle(2000);
     await act(async () => {});
-    // U3a: present and empty, never an invented sentence — hidden from
-    // assistive tech, nothing to press, nothing to focus.
-    expect(line()?.dataset.status).toBe("empty");
-    expect(line()?.getAttribute("aria-hidden")).toBe("true");
-    expect(line()?.textContent?.trim()).toBe("");
-    expect(line()?.querySelector("button")).toBeNull();
-    expect(line()?.hasAttribute("tabindex")).toBe(false);
+    expect(line()).toBeNull();
     expect(factsGets()).toHaveLength(0);
   });
 });
@@ -3945,7 +3939,7 @@ describe("DeckEditor — your target and the answers (Y4b)", () => {
       async function targetThenCut(...targets: string[]) {
         stubViewport(1440);
         render(<DeckEditor deckId={null} draftGame="mtg" draftFormat="commander" draftSurprise />);
-        await lineIs("Bracket: add 99 more cards · 1 Game Changer so far Why?");
+        await lineIs("Bracket: 1 Game Changer so far Why?");
         const dialog = await openSheet();
         for (const t of targets) fireEvent.click(targetButton(dialog, t));
         // The list sits under the open modal: no settle between, so the debounce never fires first.
@@ -4167,7 +4161,8 @@ describe("DeckEditor — your target and the answers (Y4b)", () => {
       );
       stubViewport(1440);
       render(<DeckEditor deckId={null} draftGame="mtg" draftFormat="commander" draftSurprise />);
-      await lineIs("Bracket: add 99 more cards");
+      await pollFor(() => screen.queryByText("Main deck empty"));
+      expect(line()).toBeNull();
       expect(screen.queryByRole("button", { name: "Why?" })).toBeNull();
       await suggestions();
       expect(goalsLine()!.textContent).toBe("No bracket target yet Set one");
@@ -6915,6 +6910,47 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
     expect(deckSize()).toBe("99 / 100 · 1 to go");
   });
 
+  it.each([false, true])(
+    "keeps the last swap and its printing after the toast, later edit %s",
+    async (changed) => {
+      state.maybe = [sol];
+      state.printing = { [sol.id]: solAltPrinting.id };
+      stubViewport(1440);
+      render(<DeckEditor deckId="deck-1" />);
+      await loaded();
+      fireEvent.click(within(await openMaybe()).getByRole("button", { name: "Swap in Sol Ring…" }));
+      const sheetEl = await pollFor(() =>
+        screen.queryByRole("dialog", { name: "Swap in Sol Ring" }),
+      );
+      fireEvent.click(
+        within(sheetEl).getByRole("button", { name: "Swap Mana Vault for Sol Ring" }),
+      );
+      await save();
+      expect(lastPutEntries().find((e) => e.cardId === sol.id)?.printingId).toBe(solAltPrinting.id);
+      await settle(6000);
+      const summary = screen.getByText("Last swap");
+      fireEvent.click(summary);
+      fireEvent(summary.parentElement!, new Event("toggle"));
+      expect(screen.getByText("In · Sol Ring ×1")).toBeTruthy();
+      expect(screen.getByText("Out · Mana Vault ×1")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "One fewer Wastes" }));
+      const undo = screen.getByRole("button", { name: "Undo swap" });
+      if (changed) {
+        fireEvent.click(screen.getByRole("button", { name: "One more Sol Ring" }));
+        fireEvent.click(screen.getByRole("button", { name: "One fewer Sol Ring" }));
+        expect(screen.getByText(/Card edited since/)).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Undo swap" })).toBeNull();
+      } else {
+        undo.focus();
+        fireEvent.click(undo);
+        expect(screen.getByText("Mana Vault restored · Sol Ring out")).toBeTruthy();
+        expect(deckSize()).toBe("99 / 100 · 1 to go");
+        await save();
+        expect(lastPut()).toContain("maybeboard:Sol Ring ×1");
+        expect(lastPut()).toContain("main:Wastes ×97");
+      }
+    },
+  );
   it("at the maximum a Maybe row's move is Swap in…: the swap takes the card out of Maybe, and one Undo puts the cut card and the Maybe row back", async () => {
     state.maybe = [sol];
     stubViewport(1440);

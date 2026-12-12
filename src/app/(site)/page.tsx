@@ -194,11 +194,27 @@ export default async function Home() {
               size="lg"
               variant="ghost"
               nativeButton={false}
+              className="hidden md:inline-flex"
               render={<Link href="/commanders" />}
             >
               Browse commanders
               <ArrowRightIcon data-icon="inline-end" aria-hidden />
             </Button>
+            <nav
+              aria-label="Browse by game"
+              className="flex items-center justify-center gap-3 text-sm font-medium md:hidden"
+            >
+              <Link
+                href="/commanders"
+                className="inline-flex min-h-11 items-center hover:underline"
+              >
+                Commanders
+              </Link>
+              <span aria-hidden>·</span>
+              <Link href="/leaders" className="inline-flex min-h-11 items-center hover:underline">
+                Leaders
+              </Link>
+            </nav>
           </div>
           <nav aria-label="Choose your game" className="home-tiles">
             <GameTile

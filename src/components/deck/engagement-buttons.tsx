@@ -55,21 +55,23 @@ export function EngagementButtons({
       <>
         <Button
           nativeButton={false}
-          variant="outline"
+          variant="ghost"
           size="sm"
-          title="Sign in to like decks"
-          render={<Link href={signInHref} />}
-        >
-          {`♡ Like${count > 0 ? ` · ${count}` : ""}`}
-        </Button>
-        <Button
-          nativeButton={false}
-          variant="outline"
-          size="sm"
+          aria-description="Sign in to bookmark decks"
           title="Sign in to bookmark decks"
           render={<Link href={signInHref} />}
         >
           Bookmark
+        </Button>
+        <Button
+          nativeButton={false}
+          variant="ghost"
+          size="sm"
+          aria-description="Sign in to like decks"
+          title="Sign in to like decks"
+          render={<Link href={signInHref} />}
+        >
+          {`♡ Like${count > 0 ? ` · ${count}` : ""}`}
         </Button>
       </>
     );

@@ -23,6 +23,8 @@
  * editor closes the sheet on success and says where focus goes; an error
  * stays here as a line.
  */
+import { CardImage } from "@/components/cards/card-image";
+import { thumbnailUrl } from "@/lib/cards/images";
 import { useMemo, useRef, useState, type Ref } from "react";
 
 import {
@@ -180,93 +182,108 @@ export function SwapInSheet({
 
   return (
     <SheetShell
+      tall
+      fixed
       title={`Swap in ${incoming.name}`}
       phone={phone}
       initialFocus={plan.partner ? partnerRef : undefined}
       finalFocus={finalFocus}
       onClose={onClose}
     >
-      <div data-slot="swap-in-sheet" className="space-y-3">
-        <p className="text-sm">
-          {incoming.name} comes in and one card goes out
-          {max !== null ? `, so the deck stays at ${max}` : ""}.
-          {qty > 1 ? " One copy at a time while the deck is full." : ""}
-        </p>
-        {alreadyQty > 0 && (
-          <p data-slot="swap-in-already" className="text-muted-foreground text-xs">
-            {incoming.name} is already in the deck (×{alreadyQty}). This adds another copy.
+      <div data-slot="swap-in-sheet" className="flex min-h-0 flex-1 flex-col gap-3">
+        <div className="flex shrink-0 items-center gap-3 border-b pb-3" data-slot="incoming">
+          <CardImage
+            src={thumbnailUrl(incoming.image)}
+            alt=""
+            width={146}
+            height={204}
+            className="h-auto w-12 shrink-0 rounded-sm shadow-sm"
+          />
+          <p className="text-sm">
+            {incoming.name} comes in and one card goes out
+            {max !== null ? `, so the deck stays at ${max}` : ""}.
+            {qty > 1 ? " One copy at a time while the deck is full." : ""}
           </p>
-        )}
-        {comboNote && <p className="text-muted-foreground text-xs">{comboNote}</p>}
-
-        {plan.partner ? (
-          <section aria-label="Suggested cut" data-slot="swap-partner" className="space-y-1">
-            <h3 className="text-muted-foreground type-eyebrow">Suggested cut</h3>
-            <ul>
-              <PartnerRow {...rowProps} option={plan.partner} primary buttonRef={partnerRef} />
-            </ul>
-          </section>
-        ) : (
-          <p data-slot="swap-no-partner" className="text-muted-foreground text-xs">
-            {bucketName === null
-              ? meta.unmatched(incoming)
-              : `No suggested cut at ${bucketName}. Choose the card to cut.`}
-          </p>
-        )}
-
-        <Collapsible defaultOpen={plan.partner === null}>
-          {plan.partner && (
-            <CollapsibleTrigger className="text-foreground cursor-pointer text-xs font-medium underline underline-offset-4 hover:no-underline pointer-coarse:min-h-11">
-              Choose another card
-            </CollapsibleTrigger>
+        </div>
+        <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-1">
+          {alreadyQty > 0 && (
+            <p data-slot="swap-in-already" className="text-muted-foreground text-xs">
+              {incoming.name} is already in the deck (×{alreadyQty}). This adds another copy.
+            </p>
           )}
-          <CollapsibleContent className="space-y-2 pt-1.5" data-slot="swap-choices">
-            {bucketName !== null && plan.sameBucket.length > 0 && (
-              <section aria-label={`Also at ${bucketName}`} className="space-y-1">
-                <h3 className="text-muted-foreground text-xs font-medium">Also at {bucketName}</h3>
-                <ul className="space-y-1">
-                  {plan.sameBucket.map((option) => (
-                    <PartnerRow key={option.cardId} {...rowProps} option={option} />
-                  ))}
-                </ul>
-              </section>
-            )}
-            {plan.others.length > 0 &&
-              (!othersFolded ? (
-                <ul aria-label="Every card" className="space-y-1">
-                  {plan.others.map((option) => (
-                    <PartnerRow key={option.cardId} {...rowProps} option={option} />
-                  ))}
-                </ul>
-              ) : (
-                <div className="space-y-1">
-                  <button
-                    type="button"
-                    aria-expanded={showOthers}
-                    onClick={() => setShowOthers((v) => !v)}
-                    className="text-foreground cursor-pointer text-xs font-medium underline underline-offset-4 hover:no-underline pointer-coarse:min-h-11"
-                  >
-                    {showOthers
-                      ? "Hide the other cards"
-                      : `Show the other ${plan.others.length} card${plan.others.length === 1 ? "" : "s"}`}
-                  </button>
-                  {showOthers && (
-                    <ul aria-label="Other cards" className="space-y-1">
-                      {plan.others.map((option) => (
-                        <PartnerRow key={option.cardId} {...rowProps} option={option} />
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              ))}
-          </CollapsibleContent>
-        </Collapsible>
+          {comboNote && <p className="text-muted-foreground text-xs">{comboNote}</p>}
 
-        {swapError && (
-          <p role="alert" className="text-destructive text-xs">
-            {swapError}
-          </p>
-        )}
+          {plan.partner ? (
+            <section aria-label="Suggested cut" data-slot="swap-partner" className="space-y-1">
+              <h3 className="text-muted-foreground type-eyebrow">Suggested cut</h3>
+              <ul>
+                <PartnerRow {...rowProps} option={plan.partner} primary buttonRef={partnerRef} />
+              </ul>
+            </section>
+          ) : (
+            <p data-slot="swap-no-partner" className="text-muted-foreground text-xs">
+              {bucketName === null
+                ? meta.unmatched(incoming)
+                : `No suggested cut at ${bucketName}. Choose the card to cut.`}
+            </p>
+          )}
+
+          <Collapsible defaultOpen={plan.partner === null}>
+            {plan.partner && (
+              <CollapsibleTrigger className="text-foreground cursor-pointer text-xs font-medium underline underline-offset-4 hover:no-underline pointer-coarse:min-h-11">
+                Choose another card
+              </CollapsibleTrigger>
+            )}
+            <CollapsibleContent className="space-y-2 pt-1.5" data-slot="swap-choices">
+              {bucketName !== null && plan.sameBucket.length > 0 && (
+                <section aria-label={`Also at ${bucketName}`} className="space-y-1">
+                  <h3 className="text-muted-foreground text-xs font-medium">
+                    Also at {bucketName}
+                  </h3>
+                  <ul className="space-y-1">
+                    {plan.sameBucket.map((option) => (
+                      <PartnerRow key={option.cardId} {...rowProps} option={option} />
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {plan.others.length > 0 &&
+                (!othersFolded ? (
+                  <ul aria-label="Every card" className="space-y-1">
+                    {plan.others.map((option) => (
+                      <PartnerRow key={option.cardId} {...rowProps} option={option} />
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      aria-expanded={showOthers}
+                      onClick={() => setShowOthers((v) => !v)}
+                      className="text-foreground cursor-pointer text-xs font-medium underline underline-offset-4 hover:no-underline pointer-coarse:min-h-11"
+                    >
+                      {showOthers
+                        ? "Hide the other cards"
+                        : `Show the other ${plan.others.length} card${plan.others.length === 1 ? "" : "s"}`}
+                    </button>
+                    {showOthers && (
+                      <ul aria-label="Other cards" className="space-y-1">
+                        {plan.others.map((option) => (
+                          <PartnerRow key={option.cardId} {...rowProps} option={option} />
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+            </CollapsibleContent>
+          </Collapsible>
+
+          {swapError && (
+            <p role="alert" className="text-destructive text-xs">
+              {swapError}
+            </p>
+          )}
+        </div>
       </div>
     </SheetShell>
   );
