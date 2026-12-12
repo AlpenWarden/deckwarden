@@ -6809,6 +6809,32 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
     expect(puts()).toBe(0);
   });
 
+  it("protects the saved Swamp after Move, +, Undo", async () => {
+    const swamp = {
+      ...sol,
+      name: "Swamp",
+      primaryType: "Land",
+      attrs: { type_line: "Basic Land — Swamp", oracle_text: "" },
+    };
+    state = { wastes: 1, maybe: [swamp] };
+    stubViewport(1440);
+    render(<DeckEditor deckId="deck-1" />);
+    await loaded();
+    fireEvent.click(
+      within(await openMaybe()).getByRole("button", { name: "Move Swamp to the deck" }),
+    );
+    const move = await toastOf("Moved Swamp to the deck");
+    await save();
+    fireEvent.click(screen.getByRole("button", { name: "One more Swamp" }));
+    fireEvent.click(within(move).getByRole("button", { name: "Undo" }));
+    await save();
+    expect(lastPutEntries().find((e) => e.cardId === sol.id)).toMatchObject({
+      zone: "main",
+      qty: 2,
+    });
+    expect(screen.getByText("Swamp changed again. Kept your latest edit.")).toBeTruthy();
+  });
+
   it("Move to deck below the maximum: the card joins the main list with the Maybe row's printing and leaves Maybe — one toast, one PUT; Undo restores both", async () => {
     state = { wastes: 97, maybe: [sol], printing: { [sol.id]: solAltPrinting.id } };
     stubViewport(1440);

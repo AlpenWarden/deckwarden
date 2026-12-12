@@ -145,7 +145,11 @@ export function SearchPane({
   ref,
 }: SearchPaneProps) {
   const [state, dispatch] = useReducer(searchReducer, INITIAL_SEARCH_STATE);
-  const { status, raw, query, qty, results, sel, notice, requestId } = state;
+  const { status, raw, query, qty, sel, notice, requestId } = state;
+  // Only the settled query owns actions. The reducer retains the previous
+  // rows during debounce, but no old node or key binding survives here.
+  const results = status === "results" ? state.results : [];
+  const busy = status === "typing" || status === "searching";
   const inputRef = useRef<HTMLInputElement>(null);
   const onPreviewRef = useRef(onPreview);
   useEffect(() => {
@@ -323,12 +327,13 @@ export function SearchPane({
             notice?.tone === "err" ? "text-destructive" : "text-muted-foreground",
           )}
         >
-          {notice?.text}
+          {busy ? "Searching…" : notice?.text}
         </p>
       </div>
 
       <ul
         id="quick-add-results"
+        aria-busy={busy}
         role="listbox"
         aria-label="Search results"
         className="space-y-0.5 px-3 pb-3"
@@ -496,7 +501,14 @@ export function SearchPane({
       {status === "failed" && (
         <div className="flex flex-wrap items-center gap-2 px-3 pb-3 text-sm">
           <p className="text-destructive">Search failed. Check your connection.</p>
-          <Button variant="outline" size="xs" onClick={() => dispatch({ type: "retry" })}>
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => {
+              dispatch({ type: "retry" });
+              inputRef.current?.focus();
+            }}
+          >
             <RotateCwIcon aria-hidden />
             Retry
           </Button>

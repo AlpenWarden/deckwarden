@@ -272,8 +272,7 @@ import {
   playableQty,
   removeCard,
   replaceLeader,
-  restoreEntry,
-  restoreRows,
+  captureUndo,
   setPrinting,
   setQty,
   setTags,
@@ -1059,15 +1058,36 @@ export function DeckEditor({
   const format = load.state === "ready" ? load.format : null;
   const adapter = load.state === "ready" ? load.adapter : null;
 
-  // An add's or a swap's Undo (MAYBE-LIST): the deck side back, then the
-  // Maybe rows the edit took, each where it stood. A deck side that can't
-  // come back (a zone filled meanwhile) leaves the list as it is, as before.
-  const applyUndo = useCallback(
-    (back: EditResult, rows: readonly TakenRow[]) => {
-      if (back.error || !format) return;
-      applyEdit(rows.length > 0 ? restoreRows(back.entries, format, rows) : back);
+  // Capture after the edit, while entriesRef already contains its result.
+  // All entry points (including the swap receipt) share a single-use inverse.
+  const undoFor = useCallback(
+    (before: EditorEntry[], label: string, restored?: () => void) => {
+      const inverse = captureUndo(before, entriesRef.current);
+      let used = false;
+      const undo = () => {
+        if (!format || used) return false;
+        const current = entriesRef.current;
+        const changed = inverse.conflict(current);
+        if (changed) {
+          toast.add({
+            title: (cards.get(changed)?.name ?? label) + " changed again. Kept your latest edit.",
+            type: "error",
+            timeout: TOAST_MS,
+          });
+          return false;
+        }
+        const error = applyEdit(inverse.restore(current, format));
+        if (error) {
+          toast.add({ title: "Couldn't undo: " + error + ".", type: "error", timeout: TOAST_MS });
+          return false;
+        }
+        used = true;
+        restored?.();
+        return true;
+      };
+      return Object.assign(undo, { conflict: inverse.conflict });
     },
-    [format, applyEdit],
+    [format, cards, applyEdit],
   );
 
   // The editor's global keys (R3, C5): ONE listener, off while any dialog is
@@ -1205,7 +1225,7 @@ export function DeckEditor({
           const previousName = cards.get(previousId)?.name ?? `the previous ${zone.label}`;
           notify(
             `Replaced ${previousName} with ${card.name}`,
-            () => applyUndo(replaceLeader(entriesRef.current, format, zoneId, previousId), left),
+            undoFor(before, card.name),
             leftNote,
           );
         }
@@ -1221,12 +1241,12 @@ export function DeckEditor({
       const where = zone.isLeaderZone ? ` as ${adapter.display.leaderNoun}` : "";
       notify(
         `Added ${qty > 1 ? `${qty}× ` : ""}${card.name}${where}`,
-        () => applyUndo(setQty(entriesRef.current, format, zoneId, card.id, previousQty), left),
+        undoFor(before, card.name),
         leftNote,
       );
       return undefined;
     },
-    [format, adapter, cards, applyEdit, applyUndo, showCard, notify, tier],
+    [format, adapter, cards, applyEdit, undoFor, showCard, notify, tier],
   );
 
   // The saved-deck half of the browse round trip (W4, D3): apply ?leader=
@@ -1310,19 +1330,17 @@ export function DeckEditor({
         return undefined;
       }
       const mainZone = format?.zones.find((z) => !z.isLeaderZone);
-      const previousQty =
-        entriesRef.current.find((e) => e.zone === mainZone?.id && e.cardId === card.id)?.qty ?? 0;
+      const before = entriesRef.current;
       const { error, left } = handlePanelAdd(card);
       if (error || !format || !mainZone) return error;
       notify(
         `Added ${card.name}`,
-        () =>
-          applyUndo(setQty(entriesRef.current, format, mainZone.id, card.id, previousQty), left),
+        undoFor(before, card.name),
         left.length > 0 ? MAYBE_COPY.leftMaybe : undefined,
       );
       return undefined;
     },
-    [format, handlePanelAdd, notify, applyUndo, swapInOn, atMax, openSwapIn],
+    [format, handlePanelAdd, notify, undoFor, swapInOn, atMax, openSwapIn],
   );
 
   // A combo's pieces from the Combo Radar (Y6b, LATER row 179): each one
@@ -1333,40 +1351,28 @@ export function DeckEditor({
     (cards: readonly EditorCard[], announce: boolean): string | undefined => {
       const mainZone = format?.zones.find((z) => !z.isLeaderZone);
       if (!format || !mainZone) return "Deck not loaded yet";
-      const qtyOf = (cardId: string) =>
-        entriesRef.current.find((e) => e.zone === mainZone.id && e.cardId === cardId)?.qty ?? 0;
-      const added: { cardId: string; previousQty: number }[] = [];
+      const before = entriesRef.current;
+      const added: string[] = [];
       let firstError: string | undefined;
       for (const card of cards) {
-        const previousQty = qtyOf(card.id);
         const { error } = handlePanelAdd(card, false);
         if (error) firstError ??= error;
-        else added.push({ cardId: card.id, previousQty });
+        else added.push(card.id);
       }
       // MAYBE-LIST: the pieces that landed leave Maybe in one step after the
       // adds — which append, so the rows' indexes are the batch's starting ones.
-      const { entries: next, left } = leaveMaybe(
-        entriesRef.current,
-        format,
-        added.map((a) => a.cardId),
-      );
+      const { entries: next, left } = leaveMaybe(entriesRef.current, format, added);
       if (left.length > 0) applyEdit({ entries: next });
       if (announce && added.length > 0) {
         notify(
           `Added ${added.length} combo piece${added.length === 1 ? "" : "s"}`,
-          () => {
-            let entries = entriesRef.current;
-            for (const a of added) {
-              entries = setQty(entries, format, mainZone.id, a.cardId, a.previousQty).entries;
-            }
-            applyUndo({ entries }, left);
-          },
+          undoFor(before, "A combo piece"),
           left.length > 0 ? MAYBE_COPY.leftMaybe : undefined,
         );
       }
       return firstError;
     },
-    [format, handlePanelAdd, notify, applyEdit, applyUndo],
+    [format, handlePanelAdd, notify, applyEdit, undoFor],
   );
 
   // Swap Lab (Y7a, WAVE4 D8): one copy out, one in (swapCard), so the
@@ -1387,9 +1393,6 @@ export function DeckEditor({
       const { entries: from, left } = leaveForDeck(format, before, mainZone.id, [incoming.id]);
       const result = swapCard(from, format, mainZone.id, out.id, incoming.id);
       if (result.error || index < 0) return result.error ?? "That card isn't in the deck anymore";
-      const removed = before[index];
-      const previousQty =
-        before.find((e) => e.zone === mainZone.id && e.cardId === incoming.id)?.qty ?? 0;
       setCards((prev) => (prev.has(incoming.id) ? prev : new Map(prev).set(incoming.id, incoming)));
       const error = applyEdit(result);
       if (error) return error;
@@ -1397,17 +1400,12 @@ export function DeckEditor({
       else showCard(incoming);
       notify(
         `Swapped ${out.name} → ${incoming.name}`,
-        // The old row and the Maybe row, each back where it stood (restoreRows orders them).
-        () =>
-          applyUndo(setQty(entriesRef.current, format, mainZone.id, incoming.id, previousQty), [
-            { entry: removed, index },
-            ...left,
-          ]),
+        undoFor(before, incoming.name),
         left.length > 0 ? MAYBE_COPY.leftMaybe : undefined,
       );
       return undefined;
     },
-    [format, applyEdit, applyUndo, showCard, notify],
+    [format, applyEdit, undoFor, showCard, notify],
   );
   const handleSwap = useCallback(
     (out: EditorCard, wire: CardWire) => swapOne(out, toEditorCard(wire)),
@@ -1470,14 +1468,9 @@ export function DeckEditor({
         maybeZoneOf(format)?.id === zoneId
           ? MAYBE_COPY.removed(name, removed.qty)
           : `Removed ${removed.qty > 1 ? `${removed.qty}× ` : ""}${name}`;
-      notify(title, () => {
-        const error = applyEdit(restoreEntry(entriesRef.current, format, removed, index));
-        if (error) {
-          toast.add({ title: `Couldn't undo: ${error}.`, type: "error", timeout: TOAST_MS });
-        }
-      });
+      notify(title, undoFor(before, name));
     },
-    [format, cards, applyEdit, notify],
+    [format, cards, applyEdit, notify, undoFor],
   );
 
   // "Keep this deck" (Y2a): a seeded draft's explicit acceptance is a real
@@ -1554,7 +1547,7 @@ export function DeckEditor({
       });
       // MAYBE-LIST: every card the change brought into the deck leaves Maybe
       // (Import, Fit, Swap to fit, Upgrade toward, Autofill's Add); the Undo
-      // restores the previous list whole, its Maybe rows with it.
+      // restores the affected rows, including any that left Maybe.
       const folded = mergeEntries(nextEntries);
       const merged = format
         ? leaveMaybe(folded, format, enteredDeck(previous, folded, format)).entries
@@ -1562,17 +1555,9 @@ export function DeckEditor({
       entriesRef.current = merged;
       setEntries(merged);
       markDirty();
-      notify(
-        title,
-        () => {
-          entriesRef.current = previous;
-          setEntries(previous);
-          markDirty();
-        },
-        description,
-      );
+      notify(title, undoFor(previous, "The list"), description);
     },
-    [format, markDirty, notify],
+    [format, markDirty, notify, undoFor],
   );
 
   // Import applies as one whole-list swap: the pure applyImport already
@@ -1622,12 +1607,10 @@ export function DeckEditor({
       setPreview(card);
       const error = applyEdit(addCard(before, format, zone.id, card.id, qty));
       if (error) return error;
-      notify(MAYBE_COPY.added(card.name, qty), () =>
-        applyEdit(setQty(entriesRef.current, format, zone.id, card.id, 0)),
-      );
+      notify(MAYBE_COPY.added(card.name, qty), undoFor(before, card.name));
       return undefined;
     },
-    [format, applyEdit, notify],
+    [format, applyEdit, notify, undoFor],
   );
 
   // MAYBE-LIST (LATER 559): a combo's missing pieces parked together, from a
@@ -1674,16 +1657,12 @@ export function DeckEditor({
       if (error) return error;
       notify(
         MAYBE_COPY.addedPieces(toPark.length),
-        () => {
-          let after = entriesRef.current;
-          for (const card of toPark) after = setQty(after, format, zone.id, card.id, 0).entries;
-          applyEdit({ entries: after });
-        },
+        undoFor(before, "A combo piece"),
         skipped || undefined,
       );
       return undefined;
     },
-    [format, applyEdit, notify],
+    [format, applyEdit, notify, undoFor],
   );
 
   // MAYBE-LIST: a Maybe row's "Move to deck" (the section's row, the card
@@ -1706,7 +1685,7 @@ export function DeckEditor({
       }
       const previousQty =
         before.find((e) => e.zone === mainZone.id && e.cardId === cardId)?.qty ?? 0;
-      const { entries: from, left } = leaveMaybe(before, format, [cardId]);
+      const { entries: from } = leaveMaybe(before, format, [cardId]);
       const added = addCard(from, format, mainZone.id, cardId, row.qty);
       if (added.error) return added.error;
       const next =
@@ -1716,12 +1695,10 @@ export function DeckEditor({
       const error = applyEdit({ entries: next });
       if (error) return error;
       setPreview(card);
-      notify(MAYBE_COPY.moved(card.name, row.qty), () =>
-        applyUndo(setQty(entriesRef.current, format, mainZone.id, cardId, previousQty), left),
-      );
+      notify(MAYBE_COPY.moved(card.name, row.qty), undoFor(before, card.name));
       return undefined;
     },
-    [format, cards, applyEdit, applyUndo, notify, swapInOn, atMax, openSwapIn],
+    [format, cards, applyEdit, undoFor, notify, swapInOn, atMax, openSwapIn],
   );
 
   // ?autofill=1 (W9c): the hub CTA's latched sheet-open — ONCE, after any
@@ -2063,12 +2040,14 @@ export function DeckEditor({
       const previous = cards.get(card.id) ?? card;
       applyEdit({ entries: setPrinting(before, card.id, row.id) });
       setCardImage(card.id, embeddablePrintingImageUrl(row, "normal"), row.hasBack);
-      notify(`${card.name} now uses ${row.setCode.toUpperCase()} ${row.collectorNumber}`, () => {
-        applyEdit({ entries: setPrinting(entriesRef.current, card.id, previousId) });
-        setCardImage(card.id, previous.image, previous.hasBack ?? false);
-      });
+      notify(
+        `${card.name} now uses ${row.setCode.toUpperCase()} ${row.collectorNumber}`,
+        undoFor(before, card.name, () => {
+          setCardImage(card.id, previous.image, previous.hasBack ?? false);
+        }),
+      );
     },
-    [cards, applyEdit, setCardImage, notify],
+    [cards, applyEdit, setCardImage, notify, undoFor],
   );
 
   // The pane's printing selection (W6) plumbs the way `tagging` does:

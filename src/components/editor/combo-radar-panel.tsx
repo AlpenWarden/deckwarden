@@ -202,7 +202,7 @@ export function ComboRadarPanel({
   const [nonce, setNonce] = useState(0);
   const lastKeyRef = useRef<string | null>(null);
   // Y6b: the editor's toast announces an add; the live line keeps failures.
-  const { pendingAdd, pendingMaybe, notice, add, maybe } = useResolvedAdd(adapter, format, onAdd, {
+  const { pending, notice, add, maybe } = useResolvedAdd(adapter, format, onAdd, {
     announce: false,
     onMaybe,
   });
@@ -543,8 +543,8 @@ export function ComboRadarPanel({
                         externalUrl={combosMeta.externalUrl}
                         inDeck={(inDeckQty.get(combo.missingPieces[0]?.id ?? "") ?? 0) > 0}
                         inMaybe={inMaybe?.has(combo.missingPieces[0]?.id ?? "") ?? false}
-                        pending={pendingAdd === combo.missingPieces[0]?.id}
-                        pendingMaybe={pendingMaybe === combo.missingPieces[0]?.id}
+                        pending={pending.get(combo.missingPieces[0]?.id ?? "") === "add"}
+                        pendingMaybe={pending.get(combo.missingPieces[0]?.id ?? "") === "maybe"}
                         swapIn={swapIn}
                         onAdd={() => {
                           const target = combo.missingPieces[0];
@@ -888,7 +888,8 @@ function OneAwayComboRow({
             size="xs"
             variant="secondary"
             data-focus-slot="add"
-            disabled={pending}
+            focusableWhenDisabled
+            disabled={pending || pendingMaybe}
             aria-label={swapIn ? `Swap in ${target.name}…` : `Add ${target.name} to the deck`}
             onClick={onAdd}
           >
@@ -913,7 +914,8 @@ function OneAwayComboRow({
               size="xs"
               variant="secondary"
               data-focus-slot="maybe"
-              disabled={pendingMaybe}
+              focusableWhenDisabled
+              disabled={pending || pendingMaybe}
               aria-label={MAYBE_COPY.buttonLabel(target.name)}
               onClick={onMaybe}
             >

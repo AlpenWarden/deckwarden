@@ -670,3 +670,87 @@ describe("SearchPane — Maybe (MAYBE-LIST, the owner's follow-up)", () => {
     expect(onMaybe).not.toHaveBeenCalled();
   });
 });
+
+describe("results belong to the current query", () => {
+  it.each(["normal", "capacity", "optcg"])(
+    "blocks all old actions through debounce and fetch (%s)",
+    async (mode) => {
+      const adapter = mode === "optcg" ? getAdapter("optcg") : mtg;
+      const onAdd = vi.fn(),
+        onPreview = vi.fn(),
+        onMaybe = vi.fn(),
+        onSwapIn = vi.fn(),
+        onInspect = vi.fn();
+      render(
+        <SearchPane
+          {...{ adapter, onAdd, onPreview, onInspect, onSwapIn }}
+          inDeckQty={new Map()}
+          onMaybe={mode === "optcg" ? undefined : onMaybe}
+          format={adapter.formats[0]}
+          swapIn={mode === "capacity"}
+        />,
+      );
+      const input = screen.getByRole("combobox");
+      respond([sol, signet]);
+      type(input, "Sol");
+      await settle();
+      const old = screen.getByText("Sol Ring");
+      onPreview.mockClear();
+      const held = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(held.promise);
+      type(input, "4 Swamp");
+      for (const stage of ["debounce", "network"]) {
+        if (stage === "network") await settle();
+        for (const key of ["ArrowDown", "ArrowUp", "Enter"])
+          for (const mod of [{}, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }])
+            fireEvent.keyDown(input, { key, ...mod });
+        fireEvent.mouseOver(old);
+        fireEvent.click(old);
+        fireEvent.doubleClick(old);
+        for (const spy of [onAdd, onPreview, onMaybe, onSwapIn, onInspect])
+          expect(spy).not.toHaveBeenCalled();
+        expect(input.getAttribute("aria-activedescendant")).toBeNull();
+        expect(screen.queryByText("Sol Ring")).toBeNull();
+        expect(document.activeElement).toBe(input);
+        expect((input as HTMLInputElement).value).toBe("4 Swamp");
+      }
+      await act(async () => held.resolve(Response.json({ results: [{ ...sol, name: "Swamp" }] })));
+      expect(onAdd).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: "Enter" });
+      if (mode === "capacity")
+        expect(onSwapIn).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ name: "Swamp" }),
+          4,
+        );
+      else {
+        expect(onAdd).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ name: "Swamp" }),
+          expect.any(String),
+          4,
+        );
+        expect((input as HTMLInputElement).value).toBe("");
+        expect(document.activeElement).toBe(input);
+      }
+    },
+  );
+  it("keeps settled quantity edits instant and ignores late replies after Escape", async () => {
+    const { input, onAdd } = renderPane();
+    const held = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(held.promise);
+    type(input, "Sol");
+    await settle();
+    fireEvent.keyDown(input, { key: "Escape" });
+    respond([signet]);
+    type(input, "arc");
+    await settle();
+    await act(async () => held.resolve(Response.json({ results: [sol] })));
+    type(input, "3 arc");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onAdd).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: signet.name }),
+      expect.any(String),
+      3,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});

@@ -43,18 +43,21 @@ export function useResolvedAdd(
     onMaybe,
   }: { announce?: boolean; onMaybe?: (card: EditorCard) => string | undefined } = {},
 ) {
-  const [pendingAdd, setPendingAdd] = useState<string | null>(null);
-  const [pendingMaybe, setPendingMaybe] = useState<string | null>(null);
+  // A synchronous lock also covers two activations before React commits.
+  const locks = useRef(new Map<string, "add" | "maybe">());
+  const [pending, setPending] = useState(new Map<string, "add" | "maybe">());
   const [notice, setNotice] = useState<PanelNotice | null>(null);
   const cacheRef = useRef(new Map<string, EditorCard>());
 
   const run = async (
     target: { cardId: string; name: string },
     act: (card: EditorCard) => string | undefined,
-    setPending: (cardId: string | null) => void,
+    action: "add" | "maybe",
     done: string,
   ) => {
-    setPending(target.cardId);
+    if (locks.current.has(target.cardId)) return;
+    locks.current.set(target.cardId, action);
+    setPending(new Map(locks.current));
     setNotice(null);
     try {
       let card = cacheRef.current.get(target.cardId);
@@ -82,15 +85,16 @@ export function useResolvedAdd(
         tone: "err",
       });
     } finally {
-      setPending(null);
+      locks.current.delete(target.cardId);
+      setPending(new Map(locks.current));
     }
   };
 
   const add = (target: { cardId: string; name: string }) =>
-    run(target, onAdd, setPendingAdd, `Added ${target.name}`);
+    run(target, onAdd, "add", `Added ${target.name}`);
   const maybe = async (target: { cardId: string; name: string }) => {
-    if (onMaybe) await run(target, onMaybe, setPendingMaybe, MAYBE_COPY.added(target.name));
+    if (onMaybe) await run(target, onMaybe, "maybe", MAYBE_COPY.added(target.name));
   };
 
-  return { pendingAdd, pendingMaybe, notice, add, maybe };
+  return { pending, notice, add, maybe };
 }

@@ -246,6 +246,66 @@ describe("RecommendationsPanel — a saved deck (P3.2)", () => {
     });
   });
 
+  it("releases only the failed card and allows a retry while another is pending", async () => {
+    const onAdd = vi.fn();
+    render(<RecommendationsPanel {...saved({ onAdd })} />);
+    await flush();
+    const held = Promise.withResolvers<Response>();
+    fetchMock
+      .mockReturnValueOnce(held.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(resolveWire(rec)));
+    const a = screen.getByRole("button", { name: "Add Arcane Signet to the deck" });
+    const b = screen.getByRole("button", { name: "Add Rings of Brighthearth to the deck" });
+    b.focus();
+    fireEvent.click(b);
+    expect(document.activeElement).toBe(b);
+    fireEvent.click(a);
+    await flush();
+    expect(screen.getByText(/Couldn't load Arcane Signet/)).toBeTruthy();
+    expect(b.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(a);
+    await flush();
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    await act(async () => held.resolve(Response.json(resolveWire(combo))));
+    expect(onAdd).toHaveBeenCalledTimes(2);
+  });
+  it.each([0, 1])("locks A/B/A by identity through completion order %i", async (first) => {
+    const cards = [rec, { ...combo, name: "Swiftfoot Boots" }];
+    const held = cards.map(() => Promise.withResolvers<Response>());
+    const onAdd = vi.fn(),
+      onMaybe = vi.fn();
+    let calls = 0;
+    fetchMock.mockImplementation((url: string) =>
+      url === "/api/cards/resolve"
+        ? held[calls++]?.promise
+        : Response.json({
+            deckId: "deck-1",
+            count: 2,
+            owned: { requested: false, applied: false },
+            recommendations: cards,
+          }),
+    );
+    render(<RecommendationsPanel {...saved({ onAdd, onMaybe })} />);
+    await flush();
+    const buttons = cards.map((c) =>
+      screen.getByRole("button", { name: "Add " + c.name + " to the deck" }),
+    );
+    buttons[0].focus();
+    for (const i of [0, 1, 0]) fireEvent.click(buttons[i]);
+    fireEvent.click(screen.getByRole("button", { name: "Add Arcane Signet to Maybe" }));
+    expect(calls).toBe(2);
+    for (const i of [first, 1 - first]) {
+      await act(async () => held[i].resolve(Response.json(resolveWire(cards[i]))));
+      if (i === first) fireEvent.click(buttons[1 - first]);
+      expect(calls).toBe(2);
+    }
+    expect(onAdd.mock.calls.map(([card]) => card.name)).toEqual([
+      cards[first].name,
+      cards[1 - first].name,
+    ]);
+    expect(onMaybe).not.toHaveBeenCalled();
+  });
   it("GETs the deck once per settled key: a tag edit never asks again; the budget and Refresh do — the budget in USD; never the snapshot route", async () => {
     const view = render(<RecommendationsPanel {...saved()} />);
     await flush();

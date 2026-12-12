@@ -248,7 +248,7 @@ export function RecommendationsPanel({
   // tier, a total or the tab left and found again) left it, and Refresh off,
   // for good.
   const askRef = useRef(0);
-  const { pendingAdd, pendingMaybe, notice, add, maybe } = useResolvedAdd(adapter, format, onAdd, {
+  const { pending, notice, add, maybe } = useResolvedAdd(adapter, format, onAdd, {
     announce: false,
     onMaybe,
   });
@@ -550,8 +550,8 @@ export function RecommendationsPanel({
                   inDeck={(inDeckQty.get(rec.cardId) ?? 0) > 0}
                   inMaybe={inMaybe?.has(rec.cardId) ?? false}
                   expanded={expanded.has(rec.cardId)}
-                  pending={pendingAdd === rec.cardId}
-                  pendingMaybe={pendingMaybe === rec.cardId}
+                  pending={pending.get(rec.cardId) === "add"}
+                  pendingMaybe={pending.get(rec.cardId) === "maybe"}
                   swapIn={swapIn}
                   onToggle={() => toggleExpanded(rec.cardId)}
                   onAdd={() => void add({ cardId: rec.cardId, name: rec.name })}
@@ -615,8 +615,8 @@ export function RecommendationsPanel({
               inDeck={(inDeckQty.get(rec.cardId) ?? 0) > 0}
               inMaybe={inMaybe?.has(rec.cardId) ?? false}
               expanded={expanded.has(rec.cardId)}
-              pending={pendingAdd === rec.cardId}
-              pendingMaybe={pendingMaybe === rec.cardId}
+              pending={pending.get(rec.cardId) === "add"}
+              pendingMaybe={pending.get(rec.cardId) === "maybe"}
               swapIn={swapIn}
               onToggle={() => toggleExpanded(rec.cardId)}
               onAdd={() => void add({ cardId: rec.cardId, name: rec.name })}
@@ -721,7 +721,8 @@ function SuggestionRow({
             size="xs"
             variant="secondary"
             data-focus-slot="add"
-            disabled={pending}
+            focusableWhenDisabled
+            disabled={pending || pendingMaybe}
             aria-label={swapIn ? `Swap in ${rec.name}…` : `Add ${rec.name} to the deck`}
             onClick={onAdd}
           >
@@ -755,7 +756,8 @@ function SuggestionRow({
               size="xs"
               variant="ghost"
               data-focus-slot="maybe"
-              disabled={pendingMaybe}
+              focusableWhenDisabled
+              disabled={pending || pendingMaybe}
               aria-label={MAYBE_COPY.buttonLabel(rec.name)}
               onClick={onMaybe}
             >

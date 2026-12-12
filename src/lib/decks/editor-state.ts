@@ -459,3 +459,39 @@ export function singleQtyIncrease(
   }
   return found;
 }
+
+/** An inverse owns only the cards changed by its edit. Compare all zones
+ * for those cards (including absence), never the rest of the deck. */
+export function captureUndo(before: readonly EditorEntry[], after: readonly EditorEntry[]) {
+  const key = (e: EditorEntry) => JSON.stringify([e.zone, e.cardId]);
+  const value = (e: EditorEntry) => JSON.stringify([e.qty, e.printingId, e.tags]);
+  const prior = new Map(before.map((e) => [key(e), value(e)]));
+  const expected = new Map(after.map((e) => [key(e), value(e)]));
+  const ids = new Set(
+    [...before, ...after]
+      .filter((e) => prior.get(key(e)) !== expected.get(key(e)))
+      .map((e) => e.cardId),
+  );
+  const affected = (e: EditorEntry) => ids.has(e.cardId);
+  const rows = before.flatMap((entry, index) => (affected(entry) ? [{ entry, index }] : []));
+  const conflict = (current: readonly EditorEntry[]) => {
+    const seen = new Set<string>();
+    for (const e of current) {
+      if (!affected(e)) continue;
+      if (expected.get(key(e)) !== value(e)) return e.cardId;
+      seen.add(key(e));
+    }
+    return after.find((e) => affected(e) && !seen.has(key(e)))?.cardId;
+  };
+  return {
+    conflict,
+    restore(current: EditorEntry[], format: FormatDef): EditResult {
+      if (conflict(current)) return { entries: current, error: "Kept your latest edit" };
+      const rest = current.filter((e) => !affected(e));
+      if (rest.length + rows.length > MAX_ENTRIES)
+        return { entries: current, error: MAX_ENTRIES_ERROR };
+      const back = restoreRows(rest, format, rows);
+      return back.error ? { entries: current, error: back.error } : back;
+    },
+  };
+}

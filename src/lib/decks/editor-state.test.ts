@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { COMMANDER } from "@/lib/games/mtg/formats";
 import {
   addCard,
+  captureUndo,
   deckSizeCount,
   enteredDeck,
   leaveMaybe,
@@ -496,5 +497,40 @@ describe("the Maybe rule (MAYBE-LIST)", () => {
     expect(addCard(full, COMMANDER, "maybeboard", "m0", 1).entries[0].qty).toBe(2);
     expect(addCard(full.slice(1), COMMANDER, "main", "new", 1).error).toBeUndefined();
     expect(MAX_ENTRIES_ERROR).toBe("A deck can hold 500 lines at most, Maybe and Tokens included");
+  });
+});
+
+describe("guarded row inverses", () => {
+  const swamp = { cardId: "swamp", qty: 1, zone: "main", printingId: "a", tags: ["land"] };
+  const parked = { ...swamp, zone: "maybeboard" };
+  const other = { ...swamp, cardId: "other" };
+  const incoming = { ...swamp, cardId: "incoming" };
+  it.each([
+    ["add or panel add", [], [swamp], [{ ...swamp, qty: 2 }]],
+    ["move then remove", [parked], [swamp], []],
+    ["printing", [parked], [swamp], [{ ...swamp, printingId: "b" }]],
+    ["tags", [parked], [swamp], [{ ...swamp, tags: [] }]],
+    ["removal", [swamp], [], [parked]],
+    ["swap in", [swamp], [incoming], [{ ...incoming, qty: 3 }]],
+    ["swap out", [swamp], [incoming], [incoming, swamp]],
+    [
+      "replacement",
+      [{ ...swamp, zone: "commander" }],
+      [{ ...incoming, zone: "commander" }],
+      [{ ...other, zone: "commander" }],
+    ],
+  ] satisfies [string, EditorEntry[], EditorEntry[], EditorEntry[]][])(
+    "preserves newer work after %s",
+    (_, before, after, later) => {
+      const undo = captureUndo(before, after);
+      const current = [...later];
+      expect(undo.conflict(current)).toBeTruthy();
+      expect(undo.restore(current, COMMANDER).entries).toBe(current);
+    },
+  );
+  it("restores position, printing and tags while keeping unrelated edits", () => {
+    const undo = captureUndo([other, parked], [other, swamp]);
+    const latest = { ...other, qty: 2 };
+    expect(undo.restore([latest, swamp], COMMANDER).entries).toEqual([latest, parked]);
   });
 });
