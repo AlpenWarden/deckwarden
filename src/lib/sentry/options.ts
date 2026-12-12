@@ -39,15 +39,12 @@
  * attach its lines (server-options.ts replaces it).
  *
  * Three locks, each sufficient alone for the fields it covers:
- *  1. the RequestData integration is told to copy none of cookies, headers
- *     or the IP (REQUEST_DATA_INCLUDE; server-options.ts builds it), and
- *     `sendDefaultPii: false` is set explicitly on both runtimes — the
- *     default, so the intent reads; v11 replaces it with `dataCollection`
- *     and defaults to collecting everything (LATER.md row 277);
- *  2. `beforeSend` scrubs the event's structured fields (scrubEvent): the
- *     cookies map, the cookie / authorization / x-deck-token headers whatever
- *     their case, the request body and `user.ip_address` — whichever
- *     integration or wrapper put them there;
+ *  1. both runtimes disable every SDK data collection category. The v11
+ *     defaults collect private data. The exhaustive type requires a decision
+ *     on each new category when the SDK changes.
+ *  2. beforeSend strips request headers, cookies, bodies, query parameters,
+ *     URL fragments and user.ip_address even when another integration adds
+ *     them independently of the SDK policy.
  *  3. `beforeSend` scrubs the event's TEXT (scrubEvent, withoutBoundParams):
  *     everything from the first `\nparams: ` on is cut from every exception
  *     value, the event message and every breadcrumb message — the statement
@@ -60,34 +57,13 @@
  *     from code (isCodeFrame: a file and a line the message never spelled
  *     out), and no frame keeps `vars`.
  *
- * Not here, and still needed: the Sentry project's server-side scrubbing
- * (Settings → Security & Privacy) is the console half; and for BROWSER
- * events Relay fills in the client's address itself unless "Prevent
- * Storing of IP Addresses" is on there — the SDK sends none (nothing sets
- * `{{auto}}` in 10.71 with the flag off), but it cannot forbid the
- * inference from the connection. What stays by design, the residuals and the
- * one limit are LATER.md rows 362 to 364: the failing URL and the ids in it,
- * a Postgres message that quotes a rejected value, a dropped connection's
- * host and port, the server log, and the code frames a note of fifty
- * frame-shaped lines starves before any scrubber runs (the SDK's own cap).
+ * Keep server-side scrubbing and "Prevent Storing of IP Addresses" enabled
+ * in Sentry. The browser connects directly to Relay, which can infer an
+ * address from the connection. See LATER.md rows 362 to 364 for remaining
+ * limits, including IDs in URL paths, database messages and the SDK's cap
+ * on stack frames.
  */
-import type { ErrorEvent, Event, requestDataIntegration, StackFrame } from "@sentry/nextjs";
-
-type RequestDataInclude = NonNullable<
-  NonNullable<Parameters<typeof requestDataIntegration>[0]>["include"]
->;
-
-/** What the RequestData integration may copy from the request: never cookies, headers or the IP. */
-export const REQUEST_DATA_INCLUDE = {
-  cookies: false,
-  headers: false,
-  ip: false,
-} as const satisfies RequestDataInclude;
-
-/** Request headers beforeSend deletes from an event, compared case-insensitively. */
-export const SCRUBBED_HEADERS = ["cookie", "authorization", "x-deck-token"] as const;
-
-const scrubbedHeaders = new Set<string>(SCRUBBED_HEADERS);
+import type { ErrorEvent, Event, ExhaustiveDataCollection, StackFrame } from "@sentry/nextjs";
 
 /**
  * Where drizzle-orm's DrizzleQueryError text turns from the statement into
@@ -131,8 +107,7 @@ function isCodeFrame(frame: StackFrame, message: string): boolean {
 }
 
 /**
- * The second and third locks: strips the cookies, the listed headers, the
- * request body and the IP from an event in place, cuts a failed statement's
+ * Strips private request fields and the IP in place, cuts a failed statement's
  * bound values from its text (every exception value, the message, every
  * breadcrumb), drops console breadcrumbs' data and the frames a message
  * made, and returns it. Pure — no SDK, no clock — and safe on an event with
@@ -143,12 +118,9 @@ export function scrubEvent<E extends Event>(event: E): E {
   if (request) {
     delete request.cookies;
     delete request.data;
-    const headers = request.headers;
-    if (headers) {
-      for (const name of Object.keys(headers)) {
-        if (scrubbedHeaders.has(name.toLowerCase())) delete headers[name];
-      }
-    }
+    delete request.headers;
+    delete request.query_string;
+    if (request.url) request.url = request.url.replace(/[?#][\s\S]*/, "");
   }
   if (event.message) event.message = withoutBoundParams(event.message);
   for (const exception of event.exception?.values ?? []) {
@@ -181,6 +153,19 @@ export function beforeSend(event: ErrorEvent): ErrorEvent {
 
 /** The options both runtimes spread into `Sentry.init` (the DSN gating stays in each file). */
 export const SENTRY_PRIVACY_OPTIONS = {
-  sendDefaultPii: false,
+  dataCollection: {
+    userInfo: false,
+    cookies: false,
+    httpHeaders: false,
+    httpBodies: [],
+    urlQueryParams: false,
+    databaseQueryData: false,
+    graphQL: { document: false, variables: false },
+    genAI: { inputs: false, outputs: false },
+    mcp: { inputs: false, outputs: false },
+    queues: false,
+    stackFrameVariables: false,
+    frameContextLines: 0,
+  } satisfies ExhaustiveDataCollection,
   beforeSend,
 } as const;

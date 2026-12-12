@@ -35,6 +35,7 @@ const DECK_ID = "d0d0d0d0-0000-4000-8000-00000000d0d0";
 /** Every bound value, each distinct enough to be searched for in the envelope. */
 const MARKERS = {
   ip: "198.51.100.23",
+  query: "PRIVATE-QUERY-MARKER",
   name: "DECK-NAME-MARKER",
   claim: "c1a1a1a1-0000-4000-8000-00000000c1a1",
   session: "SESSION-TOKEN-MARKER",
@@ -93,7 +94,7 @@ function captureFailedPatch(note: string): DrizzleQueryError {
   Sentry.captureRequestError(
     error,
     {
-      path: `/api/decks/${DECK_ID}`,
+      path: `/api/decks/${DECK_ID}?q=${MARKERS.query}`,
       method: "PATCH",
       headers: {
         "x-forwarded-for": MARKERS.ip,
@@ -192,7 +193,7 @@ describe("a failed statement on production's init", () => {
     );
     for (const crumb of crumbs) expect(crumb).not.toHaveProperty("data");
 
-    // The failing URL stays, by design; the headers, the body and the address do not.
+    // Keep the route path without the query, headers, body or client address.
     expect(event.contexts?.nextjs?.request_path).toBe(`/api/decks/${DECK_ID}`);
     expect(event.request?.method).toBe("PATCH");
     expect(event.request?.headers).toBeUndefined();

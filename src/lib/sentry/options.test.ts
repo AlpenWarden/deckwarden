@@ -1,7 +1,7 @@
 /**
  * The Sentry privacy policy (S2, SECURITY-AUDIT-report.md M3; the text scrub
- * since the 2026-10-30 audit's medium finding) with no SDK: the RequestData
- * include flags, the beforeSend scrubber over an event shaped like
+ * since the 2026-10-30 audit's medium finding) with no SDK: the data
+ * collection policy, the beforeSend scrubber over an event shaped like
  * captureRequestError's — the structured fields, and a failed statement's
  * bound values in the event's text — and the options both runtimes spread.
  * server-options.test.ts runs the same policy on the real SDK, and
@@ -11,14 +11,7 @@
 import type { ErrorEvent, StackFrame } from "@sentry/nextjs";
 import { describe, expect, it } from "vitest";
 
-import {
-  beforeSend,
-  REQUEST_DATA_INCLUDE,
-  SCRUBBED_HEADERS,
-  scrubEvent,
-  SENTRY_PRIVACY_OPTIONS,
-  withoutBoundParams,
-} from "./options";
+import { beforeSend, scrubEvent, SENTRY_PRIVACY_OPTIONS, withoutBoundParams } from "./options";
 
 /** A signed-in guest's editor error, as the RequestData integration would dress it. */
 function serverErrorEvent(): ErrorEvent {
@@ -49,37 +42,45 @@ function serverErrorEvent(): ErrorEvent {
   };
 }
 
-describe("REQUEST_DATA_INCLUDE", () => {
-  it("switches every request field the integration can copy off: cookies, headers, IP", () => {
-    expect(REQUEST_DATA_INCLUDE).toEqual({ cookies: false, headers: false, ip: false });
-    expect(Object.values(REQUEST_DATA_INCLUDE).every((flag) => flag === false)).toBe(true);
-  });
-});
-
 describe("SENTRY_PRIVACY_OPTIONS", () => {
-  it("turns default PII off and routes every error event through the scrubber", () => {
-    expect(SENTRY_PRIVACY_OPTIONS).toEqual({ sendDefaultPii: false, beforeSend });
-    expect(SENTRY_PRIVACY_OPTIONS.beforeSend).toBe(beforeSend);
+  it("opts out of every v11 collection category and scrubs every error event", () => {
+    expect(SENTRY_PRIVACY_OPTIONS).toEqual({
+      dataCollection: {
+        userInfo: false,
+        cookies: false,
+        httpHeaders: false,
+        httpBodies: [],
+        urlQueryParams: false,
+        databaseQueryData: false,
+        graphQL: { document: false, variables: false },
+        genAI: { inputs: false, outputs: false },
+        mcp: { inputs: false, outputs: false },
+        queues: false,
+        stackFrameVariables: false,
+        frameContextLines: 0,
+      },
+      beforeSend,
+    });
   });
 });
 
 describe("scrubEvent", () => {
-  it("deletes the cookies, the three headers and the IP in place and keeps the rest", () => {
+  it("keeps the request method and path without cookies, headers, query parameters or IP", () => {
     const event = serverErrorEvent();
     const scrubbed = scrubEvent(event);
     expect(scrubbed).toBe(event);
     expect("cookies" in (event.request ?? {})).toBe(false);
-    expect(event.request?.headers).toEqual({ "user-agent": "vitest", accept: "text/html" });
+    expect(event.request?.headers).toBeUndefined();
     expect(event.user).toEqual({ id: "u1" });
     expect("ip_address" in (event.user ?? {})).toBe(false);
     expect(event.request?.method).toBe("GET");
     expect(event.request?.url).toBe("https://deckwarden.gg/decks/abc/edit");
-    expect(event.request?.query_string).toBe("tab=cards");
+    expect(event.request?.query_string).toBeUndefined();
     expect(event.exception?.values?.[0]?.value).toBe("boom");
     expect(event.contexts?.nextjs?.request_path).toBe("/decks/abc/edit");
   });
 
-  it("matches the header names whatever their case", () => {
+  it("drops forwarded addresses and unrecognized headers regardless of case", () => {
     const event: ErrorEvent = {
       type: undefined,
       request: {
@@ -88,12 +89,13 @@ describe("scrubEvent", () => {
           AUTHORIZATION: "Basic x",
           "X-Deck-Token": "t1",
           "x-DECK-token": "t2",
-          Accept: "*/*",
+          "X-Forwarded-For": "203.0.113.9",
+          "X-Private": "unknown",
         },
       },
     };
     scrubEvent(event);
-    expect(event.request?.headers).toEqual({ Accept: "*/*" });
+    expect(event.request?.headers).toBeUndefined();
   });
 
   it("passes an event with no request, no headers or no user through untouched", () => {
@@ -340,7 +342,16 @@ describe("beforeSend", () => {
     expect(sent.user?.ip_address).toBeUndefined();
   });
 
-  it("scrubs exactly the cookie, authorization and x-deck-token headers", () => {
-    expect([...SCRUBBED_HEADERS]).toEqual(["cookie", "authorization", "x-deck-token"]);
+  it("removes request bodies, query strings and fragments supplied outside the SDK", () => {
+    const event: ErrorEvent = {
+      type: undefined,
+      request: {
+        url: "/decks/new?name=PRIVATE#fragment",
+        query_string: "name=PRIVATE",
+        data: { notes: "PRIVATE" },
+        method: "POST",
+      },
+    };
+    expect(beforeSend(event).request).toEqual({ url: "/decks/new", method: "POST" });
   });
 });

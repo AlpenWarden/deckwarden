@@ -7,19 +7,17 @@
  * captured the way captureRequestError captures a server error — the
  * request's headers and the client address on the scope's SDK metadata —
  * for a guest editing a deck while signed in:
- *  - the defaults P1.8 shipped reproduce M3: the session cookies and the
- *    x-deck-token header reach the envelope raw (the SDK's sensitive-key
- *    filter runs on the span path only);
- *  - serverSentryOptions ships the method and the URL alone — no header,
- *    no cookie, no IP, no marker anywhere in the serialized envelope;
- *  - the second lock alone (the defaults plus beforeSend) is enough.
+ *  - the SDK defaults mask known cookies but include the client address,
+ *    custom headers and query parameters;
+ *  - the collection policy and the final scrubber are tested separately
+ *    and together against the serialized event.
  * A failed statement's text — the 2026-10-30 finding — is bound-params.test.ts,
  * on production's whole init.
  */
 import * as Sentry from "@sentry/nextjs";
 import { describe, expect, it } from "vitest";
 
-import { beforeSend } from "./options";
+import { beforeSend, SENTRY_PRIVACY_OPTIONS } from "./options";
 import { serverSentryOptions } from "./server-options";
 
 const DSN = "https://probe@o0.ingest.sentry.invalid/1";
@@ -29,18 +27,23 @@ const MARKERS = {
   data: "SESSION-DATA-MARKER",
   claim: "DECK-TOKEN-MARKER",
   ip: "203.0.113.9",
+  query: "PRIVATE-QUERY-MARKER",
+  privateHeader: "PRIVATE-HEADER-MARKER",
 } as const;
 
 /** What captureRequestError puts on the scope for the error. */
+const REQUEST_URL = "https://deckwarden.gg/decks/abc/edit";
 const REQUEST = {
   headers: {
     cookie: `__Secure-better-auth.session_token=${MARKERS.session}; __Secure-better-auth.session_data=${MARKERS.data}`,
     "x-deck-token": MARKERS.claim,
     "x-forwarded-for": MARKERS.ip,
     "user-agent": "vitest",
+    "x-custom": MARKERS.privateHeader,
   },
   method: "GET",
-  url: "https://deckwarden.gg/decks/abc/edit",
+  url: `${REQUEST_URL}?name=${MARKERS.query}`,
+  query_string: `name=${MARKERS.query}`,
 };
 
 type ClientOptions = ConstructorParameters<typeof Sentry.NodeClient>[0];
@@ -82,7 +85,8 @@ describe("serverSentryOptions", () => {
     expect(options.dsn).toBe(DSN);
     expect(options.environment).toBe("probe");
     expect(options.tracesSampleRate).toBe(0);
-    expect(options.sendDefaultPii).toBe(false);
+    expect(options.enableRuntimeChannelInjection).toBe(false);
+    expect(options.dataCollection).toEqual(SENTRY_PRIVACY_OPTIONS.dataCollection);
     expect(options.beforeSend).toBe(beforeSend);
     expect(options.integrations.map((integration) => integration.name)).toEqual([
       "RequestData",
@@ -94,37 +98,32 @@ describe("serverSentryOptions", () => {
 });
 
 describe("on the real SDK", () => {
-  it("the defaults P1.8 shipped put the session cookies and the claim token on the event (M3)", async () => {
+  it("v11 defaults filter session cookies but still transmit private request data", async () => {
     const { body, event } = await envelopeFor({
       dsn: DSN,
       tracesSampleRate: 0,
       integrations: [Sentry.requestDataIntegration()],
     });
-    expect(event.request?.cookies?.["__Secure-better-auth.session_token"]).toBe(MARKERS.session);
-    expect(event.request?.headers?.["x-deck-token"]).toBe(MARKERS.claim);
-    expect(body).toContain(MARKERS.data);
+    expect(event.request?.cookies?.["__Secure-better-auth.session_token"]).toBe("[Filtered]");
+    expect(body).not.toContain(MARKERS.session);
+    expect(body).not.toContain(MARKERS.data);
+    expect(event.request?.headers?.["x-forwarded-for"]).toBe(MARKERS.ip);
+    expect(body).toContain(MARKERS.privateHeader);
+    expect(body).toContain(MARKERS.query);
   });
 
-  it("serverSentryOptions ships the method and the URL alone", async () => {
-    const { body, event } = await envelopeFor(
-      serverSentryOptions({ dsn: DSN, environment: "test" }),
-    );
-    expect(event.request).toEqual({ method: "GET", url: REQUEST.url });
-    expect(event.user?.ip_address).toBeUndefined();
-    for (const marker of Object.values(MARKERS)) expect(body).not.toContain(marker);
-  });
-
-  it("the second lock alone — the defaults plus beforeSend — strips them too", async () => {
-    const { body, event } = await envelopeFor({
-      dsn: DSN,
-      tracesSampleRate: 0,
-      integrations: [Sentry.requestDataIntegration()],
-      beforeSend,
-    });
-    expect(event.request?.cookies).toBeUndefined();
-    // The SDK itself drops the IP headers (its `ip` include is off); the scrubber the other two.
-    expect(event.request?.headers).toEqual({ "user-agent": "vitest" });
-    expect(event.user?.ip_address).toBeUndefined();
-    for (const marker of Object.values(MARKERS)) expect(body).not.toContain(marker);
-  });
+  it.each(["collection only", "scrubber only", "both"] as const)(
+    "sends only the request method and URL path with %s",
+    async (mode) => {
+      const options = serverSentryOptions({ dsn: DSN, environment: "test" });
+      const { body, event } = await envelopeFor({
+        ...options,
+        dataCollection: mode === "scrubber only" ? undefined : options.dataCollection,
+        beforeSend: mode === "collection only" ? undefined : options.beforeSend,
+      });
+      expect(event.request).toEqual({ method: "GET", url: REQUEST_URL });
+      expect(event.user?.ip_address).toBeUndefined();
+      for (const marker of Object.values(MARKERS)) expect(body).not.toContain(marker);
+    },
+  );
 });

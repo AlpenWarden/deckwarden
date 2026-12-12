@@ -3,8 +3,8 @@
  * ContextLines replacement since the 2026-10-30 audit): options.ts's privacy
  * options plus two integrations replaced by name — @sentry/core keeps a
  * user-supplied instance over its default one of the same name:
- *  - RequestData, built with REQUEST_DATA_INCLUDE — the one integration that
- *    copies request data onto error events;
+ *  - RequestData uses the shared dataCollection settings. Keeping it explicit
+ *    exercises the same integration in the isolated NodeClient tests.
  *  - ContextLines, as an empty integration. The default opens every file a
  *    stack frame names and attaches up to fifteen of its lines to the frame
  *    (pre_context, context_line, post_context). A frame can be a line of a
@@ -26,7 +26,7 @@
  */
 import { requestDataIntegration, type NodeOptions } from "@sentry/nextjs";
 
-import { REQUEST_DATA_INCLUDE, SENTRY_PRIVACY_OPTIONS } from "./options";
+import { SENTRY_PRIVACY_OPTIONS } from "./options";
 
 export function serverSentryOptions(options: { dsn: string; environment: string | undefined }) {
   return {
@@ -34,9 +34,12 @@ export function serverSentryOptions(options: { dsn: string; environment: string 
     environment: options.environment,
     // Error monitoring only — tracing off (the free-tier quota is a design constraint).
     tracesSampleRate: 0,
+    // Error capture uses Next's hook. Skip v11's load-time tracing hooks, which
+    // require extra runtime files absent from the standalone server.
+    enableRuntimeChannelInjection: false,
     ...SENTRY_PRIVACY_OPTIONS,
     integrations: [
-      requestDataIntegration({ include: REQUEST_DATA_INCLUDE }),
+      requestDataIntegration(),
       // Replaces the default of the same name, which opens the files frames name (see above).
       { name: "ContextLines" },
     ],

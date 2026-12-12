@@ -42,21 +42,21 @@ describe("instrumentation-client", () => {
   it("initialises with the privacy options and nothing else", async () => {
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "https://public@o0.ingest.sentry.invalid/2");
     vi.stubEnv("NEXT_PUBLIC_VERCEL_ENV", "preview");
-    const { beforeSend } = await load();
+    const { beforeSend, SENTRY_PRIVACY_OPTIONS } = await load();
     expect(sentry.init).toHaveBeenCalledTimes(1);
     const options = sentry.init.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(options).toEqual({
       dsn: "https://public@o0.ingest.sentry.invalid/2",
       environment: "preview",
       tracesSampleRate: 0,
-      sendDefaultPii: false,
+      dataCollection: SENTRY_PRIVACY_OPTIONS.dataCollection,
       beforeSend,
     });
     expect(Object.keys(options).sort()).toEqual([
       "beforeSend",
+      "dataCollection",
       "dsn",
       "environment",
-      "sendDefaultPii",
       "tracesSampleRate",
     ]);
   });

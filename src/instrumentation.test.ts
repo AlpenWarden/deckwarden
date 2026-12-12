@@ -47,21 +47,20 @@ describe("register", () => {
     expect(onRequestError).toBe(sentry.captureRequestError);
   });
 
-  it("hands Sentry the server options: tracing off, PII off, the scrubber, RequestData copying nothing, ContextLines emptied", async () => {
+  it("hands Sentry the server options: tracing off, PII off, the scrubber, RequestData using the shared policy, ContextLines emptied", async () => {
     vi.stubEnv("SENTRY_DSN", "https://key@o0.ingest.sentry.invalid/1");
     vi.stubEnv("VERCEL_ENV", "production");
-    const { register, beforeSend } = await load();
+    const { register, beforeSend, SENTRY_PRIVACY_OPTIONS } = await load();
     register();
     expect(sentry.requestDataIntegration).toHaveBeenCalledTimes(1);
-    expect(sentry.requestDataIntegration).toHaveBeenCalledWith({
-      include: { cookies: false, headers: false, ip: false },
-    });
+    expect(sentry.requestDataIntegration).toHaveBeenCalledWith();
     expect(sentry.init).toHaveBeenCalledTimes(1);
     expect(sentry.init).toHaveBeenCalledWith({
       dsn: "https://key@o0.ingest.sentry.invalid/1",
       environment: "production",
       tracesSampleRate: 0,
-      sendDefaultPii: false,
+      enableRuntimeChannelInjection: false,
+      dataCollection: SENTRY_PRIVACY_OPTIONS.dataCollection,
       beforeSend,
       integrations: [
         sentry.requestDataIntegration.mock.results[0]?.value,
@@ -72,13 +71,13 @@ describe("register", () => {
 
   it("falls back to the public DSN and to NODE_ENV", async () => {
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "https://public@o0.ingest.sentry.invalid/2");
-    const { register } = await load();
+    const { register, SENTRY_PRIVACY_OPTIONS } = await load();
     register();
     expect(sentry.init).toHaveBeenCalledTimes(1);
     expect(sentry.init.mock.calls[0]?.[0]).toMatchObject({
       dsn: "https://public@o0.ingest.sentry.invalid/2",
       environment: "test",
-      sendDefaultPii: false,
+      dataCollection: SENTRY_PRIVACY_OPTIONS.dataCollection,
     });
   });
 });
