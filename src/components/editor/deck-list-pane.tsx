@@ -134,7 +134,7 @@
  */
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { BrandMark } from "@/components/brand-mark";
 import { AnalyticsPanel } from "@/components/deck/analytics-blocks";
@@ -365,8 +365,14 @@ export function DeckListPane({
   const progress =
     progressLine({ ...deckProgress(entries, format), toGo: 0 }, adapter.display.leaderNoun) ?? "";
 
-  const { leader, rest, aside } = splitLeaderEntries(entries, format);
-  const groups = groupDeckEntries(rest, cards, groupBy, sortBy, adapter.display.typeOrder);
+  const { leader, rest, aside } = useMemo(
+    () => splitLeaderEntries(entries, format),
+    [entries, format],
+  );
+  const groups = useMemo(
+    () => groupDeckEntries(rest, cards, groupBy, sortBy, adapter.display.typeOrder),
+    [rest, cards, groupBy, sortBy, adapter.display.typeOrder],
+  );
   const tokenZone = tokenZoneOf(format);
   const tokenItems = aside.flatMap((entry) => {
     const card = entry.zone === tokenZone?.id ? cards.get(entry.cardId) : undefined;
@@ -387,7 +393,7 @@ export function DeckListPane({
     hidden: hiddenTokens,
     enabled: tokensOpen,
   });
-  const severity = issueSeverityByCard(issues);
+  const severity = useMemo(() => issueSeverityByCard(issues), [issues]);
   const leaderZoneDef = format.zones.find((z) => z.isLeaderZone);
   const leaderItems = leader.flatMap((entry) => {
     const card = cards.get(entry.cardId);
@@ -395,14 +401,17 @@ export function DeckListPane({
   });
 
   // A stepper reaching zero is a plain removal (Y2a): the editor's Undo path.
-  const setQtyChecked = (zoneId: string, cardId: string, qty: number) => {
-    if (qty <= 0) {
-      setError(null);
-      onRemove(zoneId, cardId);
-      return;
-    }
-    setError(onSetQty(zoneId, cardId, qty) ?? null);
-  };
+  const setQtyChecked = useCallback(
+    (zoneId: string, cardId: string, qty: number) => {
+      if (qty <= 0) {
+        setError(null);
+        onRemove(zoneId, cardId);
+        return;
+      }
+      setError(onSetQty(zoneId, cardId, qty) ?? null);
+    },
+    [onRemove, onSetQty],
+  );
   // Capture the visible order before the edit. Reordering by group or cost
   // can otherwise put a different (and possibly destructive) control here.
   const pane = useRef<HTMLDivElement>(null);

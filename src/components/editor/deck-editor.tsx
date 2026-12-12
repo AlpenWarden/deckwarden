@@ -2222,6 +2222,7 @@ export function DeckEditor({
   // alternatives for — never a commander, a land, or anything in One Piece.
   const swapMeta = adapter?.recommend?.swap;
   const mainZoneId = format?.zones.find((z) => !z.isLeaderZone)?.id ?? null;
+  const swapFromRow = useCallback((card: EditorCard) => openSwap(card, "row"), [openSwap]);
   const canSwapRow = useCallback(
     (entry: EditorEntry, card: EditorCard) =>
       entry.zone === mainZoneId && (swapMeta?.offers(card) ?? false),
@@ -3136,7 +3137,7 @@ export function DeckEditor({
           onSetQty={handleSetQty}
           onRemove={handleRemove}
           onPreview={inspectCard}
-          onSwap={swapMeta ? (card) => openSwap(card, "row") : undefined}
+          onSwap={swapMeta ? swapFromRow : undefined}
           canSwap={canSwapRow}
           onOpenCuts={load.adapter.recommend?.cuts ? openCuts : undefined}
           onChooseLeader={focusSearch}

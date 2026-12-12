@@ -77,6 +77,7 @@
  */
 import { ArrowLeftRightIcon, CirclePlusIcon, XIcon } from "lucide-react";
 import {
+  memo,
   useEffect,
   useRef,
   useState,
@@ -263,27 +264,15 @@ interface DeckTextViewProps {
 }
 
 export function DeckTextView({
-  adapter,
   groups,
   severity,
-  onSetQty,
-  onRemove,
-  onSwap,
-  canSwap,
-  onPreview,
   owned,
   beyondPrecon,
-  beyondLabel = PRECON_COPY.rowMark,
   stickyHeaders = false,
   pop = null,
-  preview = false,
-  caption,
   headings = true,
-  rowAction,
-  removeLabel,
+  ...rowProps
 }: DeckTextViewProps) {
-  // R4's touch sizing for an editable row: steppers, or (MAYBE-LIST) a row action.
-  const editable = Boolean(onSetQty || rowAction);
   return (
     <>
       {groups.map((group) => (
@@ -298,205 +287,17 @@ export function DeckTextView({
           <ul className={cn("@container/list", headings && "mt-1")}>
             {group.items.map(({ entry, card }) => {
               const rowKey = `${entry.zone}:${entry.cardId}`;
-              const popping = pop !== null && pop.key === rowKey;
-              const badge = adapter.display.idBadge?.(card);
-              const stats = adapter.display.rowStats?.(card);
-              const words = caption?.(card);
-              const beyond = beyondPrecon?.get(card.id) ?? 0;
-              const nameButton = (
-                <button
-                  type="button"
-                  data-zone={entry.zone}
-                  data-deck-card={card.id}
-                  onClick={() => onPreview(card)}
-                  // U4a: on touch an editable row's name is its row's height,
-                  // a 44 px target like the steppers beside it.
-                  className={cn(
-                    "flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 text-left hover:underline",
-                    editable && "pointer-coarse:self-stretch",
-                    badge &&
-                      editable &&
-                      "@max-[18rem]/list:row-start-1 @max-[18rem]/list:col-span-full pointer-coarse:min-h-11",
-                    // A row with an action wraps on touch (below), so its first line
-                    // holds no 44 px control: the name keeps the 44 px target itself.
-                    rowAction && "pointer-coarse:min-h-11",
-                  )}
-                >
-                  {severity.has(card.id) && (
-                    <span
-                      aria-label={severity.get(card.id) === "error" ? "Has a problem" : "Warning"}
-                      className={`size-1.5 shrink-0 rounded-full ${
-                        severity.get(card.id) === "error" ? "bg-destructive" : "bg-amber-500"
-                      }`}
-                    />
-                  )}
-                  {/* A captioned name keeps its width; the caption truncates first (DECK-TOKENS). */}
-                  <span
-                    className={
-                      badge
-                        ? "min-w-0 [overflow-wrap:anywhere] font-medium"
-                        : words
-                          ? "shrink-0"
-                          : "truncate"
-                    }
-                  >
-                    {card.name}
-                    {badge && (
-                      <span className="text-muted-foreground block font-normal text-xs">
-                        {badge}
-                      </span>
-                    )}
-                  </span>
-                  {/* Owned mark (P3.7): inside the truncating name button, so it
-                            never shifts the row's steppers or pips. */}
-                  {owned?.has(card.id) && (
-                    <span
-                      role="img"
-                      aria-label="In your collection"
-                      title="In your collection"
-                      className="shrink-0 text-xs text-emerald-700 dark:text-emerald-400"
-                    >
-                      ✓
-                    </span>
-                  )}
-                  {/* PRECON-CHANGES: beside the owned mark, never in its place. */}
-                  {beyond > 0 && (
-                    <span
-                      role="img"
-                      data-slot="precon-mark"
-                      aria-label={beyondLabel(beyond, entry.qty)}
-                      title={beyondLabel(beyond, entry.qty)}
-                      className="text-foreground shrink-0"
-                    >
-                      <CirclePlusIcon aria-hidden className="size-3.5" />
-                    </span>
-                  )}
-                  {words && (
-                    <span
-                      data-slot="caption"
-                      className="text-muted-foreground min-w-0 truncate text-xs"
-                    >
-                      {words}
-                    </span>
-                  )}
-                </button>
-              );
-              const removeButton = onRemove && (
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={
-                    removeLabel ? removeLabel(card) : `Remove ${cardLabel(adapter, card)}`
-                  }
-                  className={REVEAL_CLASS}
-                  onClick={() => onRemove(entry.zone, entry.cardId)}
-                >
-                  <XIcon />
-                </Button>
-              );
               return (
-                <li
+                <DeckTextRow
                   key={rowKey}
-                  className={cn(
-                    "group/row hover:bg-muted/60 flex items-center gap-1 rounded-md px-1 py-0.5 text-sm",
-                    editable && !badge && "pointer-coarse:min-h-11",
-                    badge &&
-                      "min-h-14 grid grid-cols-[auto_minmax(0,1fr)_auto_auto] @max-[22rem]/list:grid-cols-[auto_minmax(0,1fr)_auto]",
-                    rowAction && "pointer-coarse:flex-wrap",
-                  )}
-                >
-                  {onSetQty ? (
-                    <ButtonGroup
-                      aria-label={`Quantity of ${cardLabel(adapter, card)}`}
-                      className="shrink-0"
-                    >
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`One fewer ${cardLabel(adapter, card)}`}
-                        className={REVEAL_CLASS}
-                        onClick={() => onSetQty(entry.zone, entry.cardId, entry.qty - 1)}
-                      >
-                        −
-                      </Button>
-                      <ButtonGroupText
-                        key={popping ? pop.nonce : "qty"}
-                        data-slot="qty"
-                        className={cn(
-                          "w-6",
-                          popping && "motion-safe:animate-dw-in [--dw-opacity:1] [--dw-scale:0.5]",
-                        )}
-                      >
-                        {entry.qty}
-                      </ButtonGroupText>
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`One more ${cardLabel(adapter, card)}`}
-                        className={REVEAL_CLASS}
-                        onClick={() => onSetQty(entry.zone, entry.cardId, entry.qty + 1)}
-                      >
-                        +
-                      </Button>
-                    </ButtonGroup>
-                  ) : (
-                    <span
-                      data-slot="qty"
-                      className="w-6 shrink-0 text-center text-sm font-medium tabular-nums"
-                    >
-                      {entry.qty}
-                    </span>
-                  )}
-                  {preview ? (
-                    <CardNamePreview name={card.name} image={card.image}>
-                      {nameButton}
-                    </CardNamePreview>
-                  ) : (
-                    nameButton
-                  )}
-                  {/* Fixed pip column (C12): min-w-20 fits four 11.2 px pips (U3a: 0.8em of the column's text-sm); a five- or six-pip cost extends to the left rather than wraps, right edges still aligned. */}
-                  <span
-                    data-slot="pips"
-                    className={cn(
-                      "inline-flex min-w-20 shrink-0 justify-end text-sm [--pip-size:0.8em]",
-                      editable && "pointer-coarse:min-w-12",
-                      badge &&
-                        "min-w-0 pointer-coarse:min-w-0 flex-col items-end gap-0.5 @max-[22rem]/list:row-start-2 @max-[22rem]/list:col-span-full @max-[22rem]/list:flex-row @max-[22rem]/list:justify-start @max-[22rem]/list:gap-2",
-                    )}
-                  >
-                    <CostPips html={adapter.display.costHtml(card)} />
-                    {stats && (
-                      <span className="text-muted-foreground font-mono text-xs">{stats}</span>
-                    )}
-                  </span>
-                  {onSwap &&
-                    (canSwap?.(entry, card) ? (
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`Swap ${cardLabel(adapter, card)}…`}
-                        title="Swap…"
-                        data-swap-row={card.id}
-                        className={REVEAL_CLASS}
-                        onClick={() => onSwap(card)}
-                      >
-                        <ArrowLeftRightIcon />
-                      </Button>
-                    ) : (
-                      <span aria-hidden className="size-6 shrink-0 pointer-coarse:size-11" />
-                    ))}
-                  {rowAction ? (
-                    <span
-                      data-slot="row-actions"
-                      className="flex shrink-0 items-center gap-1 pointer-coarse:basis-full pointer-coarse:justify-end"
-                    >
-                      {rowAction(entry, card)}
-                      {removeButton}
-                    </span>
-                  ) : (
-                    removeButton
-                  )}
-                </li>
+                  {...rowProps}
+                  entry={entry}
+                  card={card}
+                  level={severity.get(card.id)}
+                  owned={owned?.has(card.id)}
+                  beyond={beyondPrecon?.get(card.id) ?? 0}
+                  pop={pop?.key === rowKey ? pop.nonce : undefined}
+                />
               );
             })}
           </ul>
@@ -505,3 +306,215 @@ export function DeckTextView({
     </>
   );
 }
+
+// A passive preview changes neither the list nor its controls. Pass the
+// values for this identity so a fresh validation map or quantity edit
+// doesn't redraw every card. Keep React's normal comparison of callbacks.
+type RowProps = Omit<
+  DeckTextViewProps,
+  "groups" | "severity" | "owned" | "beyondPrecon" | "pop" | "headings" | "stickyHeaders"
+> & {
+  entry: EditorEntry;
+  card: EditorCard;
+  level?: "warning" | "error";
+  owned?: boolean;
+  beyond: number;
+  pop?: number;
+};
+const DeckTextRow = memo(function DeckTextRow({
+  adapter,
+  entry,
+  card,
+  level,
+  onSetQty,
+  onRemove,
+  onSwap,
+  canSwap,
+  onPreview,
+  owned,
+  beyond,
+  beyondLabel = PRECON_COPY.rowMark,
+  pop,
+  preview = false,
+  caption,
+  rowAction,
+  removeLabel,
+}: RowProps) {
+  const editable = Boolean(onSetQty || rowAction);
+  const badge = adapter.display.idBadge?.(card);
+  const stats = adapter.display.rowStats?.(card);
+  const words = caption?.(card);
+  const nameButton = (
+    <button
+      type="button"
+      data-zone={entry.zone}
+      data-deck-card={card.id}
+      onClick={() => onPreview(card)}
+      // U4a: on touch an editable row's name is its row's height,
+      // a 44 px target like the steppers beside it.
+      className={cn(
+        "flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 text-left hover:underline",
+        editable && "pointer-coarse:self-stretch",
+        badge &&
+          editable &&
+          "@max-[18rem]/list:row-start-1 @max-[18rem]/list:col-span-full pointer-coarse:min-h-11",
+        // A row with an action wraps on touch (below), so its first line
+        // holds no 44 px control: the name keeps the 44 px target itself.
+        rowAction && "pointer-coarse:min-h-11",
+      )}
+    >
+      {level && (
+        <span
+          aria-label={level === "error" ? "Has a problem" : "Warning"}
+          className={`size-1.5 shrink-0 rounded-full ${
+            level === "error" ? "bg-destructive" : "bg-amber-500"
+          }`}
+        />
+      )}
+      {/* A captioned name keeps its width; the caption truncates first (DECK-TOKENS). */}
+      <span
+        className={
+          badge ? "min-w-0 [overflow-wrap:anywhere] font-medium" : words ? "shrink-0" : "truncate"
+        }
+      >
+        {card.name}
+        {badge && <span className="text-muted-foreground block font-normal text-xs">{badge}</span>}
+      </span>
+      {/* Owned mark (P3.7): inside the truncating name button, so it
+                            never shifts the row's steppers or pips. */}
+      {owned && (
+        <span
+          role="img"
+          aria-label="In your collection"
+          title="In your collection"
+          className="shrink-0 text-xs text-emerald-700 dark:text-emerald-400"
+        >
+          ✓
+        </span>
+      )}
+      {/* PRECON-CHANGES: beside the owned mark, never in its place. */}
+      {beyond > 0 && (
+        <span
+          role="img"
+          data-slot="precon-mark"
+          aria-label={beyondLabel(beyond, entry.qty)}
+          title={beyondLabel(beyond, entry.qty)}
+          className="text-foreground shrink-0"
+        >
+          <CirclePlusIcon aria-hidden className="size-3.5" />
+        </span>
+      )}
+      {words && (
+        <span data-slot="caption" className="text-muted-foreground min-w-0 truncate text-xs">
+          {words}
+        </span>
+      )}
+    </button>
+  );
+  const removeButton = onRemove && (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      aria-label={removeLabel ? removeLabel(card) : `Remove ${cardLabel(adapter, card)}`}
+      className={REVEAL_CLASS}
+      onClick={() => onRemove(entry.zone, entry.cardId)}
+    >
+      <XIcon />
+    </Button>
+  );
+  return (
+    <li
+      className={cn(
+        "group/row hover:bg-muted/60 flex items-center gap-1 rounded-md px-1 py-0.5 text-sm",
+        editable && !badge && "pointer-coarse:min-h-11",
+        badge &&
+          "min-h-14 grid grid-cols-[auto_minmax(0,1fr)_auto_auto] @max-[22rem]/list:grid-cols-[auto_minmax(0,1fr)_auto]",
+        rowAction && "pointer-coarse:flex-wrap",
+      )}
+    >
+      {onSetQty ? (
+        <ButtonGroup aria-label={`Quantity of ${cardLabel(adapter, card)}`} className="shrink-0">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`One fewer ${cardLabel(adapter, card)}`}
+            className={REVEAL_CLASS}
+            onClick={() => onSetQty(entry.zone, entry.cardId, entry.qty - 1)}
+          >
+            −
+          </Button>
+          <ButtonGroupText
+            key={pop ?? "qty"}
+            data-slot="qty"
+            className={cn(
+              "w-6",
+              pop !== undefined && "motion-safe:animate-dw-in [--dw-opacity:1] [--dw-scale:0.5]",
+            )}
+          >
+            {entry.qty}
+          </ButtonGroupText>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`One more ${cardLabel(adapter, card)}`}
+            className={REVEAL_CLASS}
+            onClick={() => onSetQty(entry.zone, entry.cardId, entry.qty + 1)}
+          >
+            +
+          </Button>
+        </ButtonGroup>
+      ) : (
+        <span data-slot="qty" className="w-6 shrink-0 text-center text-sm font-medium tabular-nums">
+          {entry.qty}
+        </span>
+      )}
+      {preview ? (
+        <CardNamePreview name={card.name} image={card.image}>
+          {nameButton}
+        </CardNamePreview>
+      ) : (
+        nameButton
+      )}
+      {/* Fixed pip column (C12): min-w-20 fits four 11.2 px pips (U3a: 0.8em of the column's text-sm); a five- or six-pip cost extends to the left rather than wraps, right edges still aligned. */}
+      <span
+        data-slot="pips"
+        className={cn(
+          "inline-flex min-w-20 shrink-0 justify-end text-sm [--pip-size:0.8em]",
+          editable && "pointer-coarse:min-w-12",
+          badge &&
+            "min-w-0 pointer-coarse:min-w-0 flex-col items-end gap-0.5 @max-[22rem]/list:row-start-2 @max-[22rem]/list:col-span-full @max-[22rem]/list:flex-row @max-[22rem]/list:justify-start @max-[22rem]/list:gap-2",
+        )}
+      >
+        <CostPips html={adapter.display.costHtml(card)} />
+        {stats && <span className="text-muted-foreground font-mono text-xs">{stats}</span>}
+      </span>
+      {onSwap &&
+        (canSwap?.(entry, card) ? (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Swap ${cardLabel(adapter, card)}…`}
+            title="Swap…"
+            data-swap-row={card.id}
+            className={REVEAL_CLASS}
+            onClick={() => onSwap(card)}
+          >
+            <ArrowLeftRightIcon />
+          </Button>
+        ) : (
+          <span aria-hidden className="size-6 shrink-0 pointer-coarse:size-11" />
+        ))}
+      {rowAction ? (
+        <span
+          data-slot="row-actions"
+          className="flex shrink-0 items-center gap-1 pointer-coarse:basis-full pointer-coarse:justify-end"
+        >
+          {rowAction(entry, card)}
+          {removeButton}
+        </span>
+      ) : (
+        removeButton
+      )}
+    </li>
+  );
+});
