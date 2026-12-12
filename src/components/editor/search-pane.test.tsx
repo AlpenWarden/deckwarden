@@ -1,6 +1,6 @@
 /**
  * SearchPane over the reducer (R3, C5 / F6 / F14): the keyboard script's
- * DOM contract (combobox, listbox, aria-activedescendant, wrap-around,
+ * DOM contract (combobox, grid, aria-activedescendant, wrap-around,
  * Enter / Ctrl+Enter, Escape), "No cards match" only after a response, the
  * failed state's Retry refetching the same query, rejections on the live
  * line clearing on input, actions visible on the active row, a thumbnail
@@ -75,16 +75,16 @@ function type(input: HTMLElement, value: string) {
 }
 
 describe("SearchPane", () => {
-  it("the keycap hints are a fine-pointer line (Y2a): hidden on coarse pointers, Ctrl off a Mac", () => {
+  it("the keycap hints are a fine-pointer line (Y2a): hidden on coarse pointers, quantity and role in the sheet", () => {
     renderPane();
     const hints = document.querySelector('[data-slot="search-hints"]') as HTMLElement;
     expect(hints.className).toContain("pointer-coarse:hidden");
-    expect(hints.textContent).toContain("Ctrl+Enter add as Commander");
+    expect(within(hints).getByRole("button", { name: "Shortcuts" })).toBeTruthy();
   });
 
   it("keycap hint, no 'No cards match' before the response, then rows with a thumbnail box each", async () => {
     const { input } = renderPane();
-    expect(document.querySelectorAll("kbd").length).toBeGreaterThanOrEqual(5);
+    expect(document.querySelectorAll("kbd").length).toBeGreaterThanOrEqual(1);
     respond([sol, signet]);
     type(input, "sol");
     expect(screen.queryByText(/No cards match/)).toBeNull();
@@ -96,7 +96,7 @@ describe("SearchPane", () => {
     expect(url).toContain("name=sol");
     expect(url).toContain("limit=20");
     expect(url).toContain("format=commander");
-    const options = screen.getAllByRole("option");
+    const options = screen.getAllByRole("row");
     expect(options).toHaveLength(2);
     expect(options[0].getAttribute("aria-selected")).toBe("true");
     // U3a: an unselected row shows a press in the selection's look (a finger sees the hit).
@@ -151,7 +151,7 @@ describe("SearchPane", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ name: "Sol Ring" }), "main", 4);
     expect((input as HTMLInputElement).value).toBe("");
-    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    expect(screen.queryAllByRole("row")).toHaveLength(0);
     expect(screen.queryByText(/Added/)).toBeNull();
     expect(document.activeElement).toBe(input);
   });
@@ -180,7 +180,7 @@ describe("SearchPane", () => {
     fireEvent.click(button);
     expect(onSwapIn).toHaveBeenLastCalledWith(expect.objectContaining({ name: "Sol Ring" }), 4);
     fireEvent.keyDown(input, { key: "Enter" });
-    fireEvent.doubleClick(screen.getByRole("option"));
+    fireEvent.doubleClick(screen.getByRole("row"));
     expect(onSwapIn).toHaveBeenCalledTimes(3);
     expect(onAdd).not.toHaveBeenCalled();
     // Nothing was added yet: the box keeps its query until the swap lands.
@@ -232,17 +232,12 @@ describe("SearchPane", () => {
     expect(input.getAttribute("aria-activedescendant")).toBe("search-result-0");
     fireEvent.keyDown(input, { key: "ArrowUp" });
     expect(input.getAttribute("aria-activedescendant")).toBe("search-result-1");
-    const active = screen.getByRole("option", { name: /Arcane Signet/ });
+    const active = screen.getByRole("row", { name: /Arcane Signet/ });
     expect(active.getAttribute("aria-selected")).toBe("true");
     const add = screen.getByRole("button", { name: "Add Arcane Signet to Main deck" });
-    // The active row shows its actions at every pointer; the row it left hides
-    // them again, except on touch.
-    expect(add.parentElement?.className.split(" ")).toContain("flex");
-    expect(add.parentElement?.className.split(" ")).not.toContain("hidden");
-    const left = screen.getByRole("button", { name: "Add Sol Ring to Main deck" }).parentElement!;
-    expect(left.className.split(" ")).toContain("hidden");
-    expect(left.className).toContain("pointer-coarse:flex");
-    expect(screen.getByRole("button", { name: "Add Arcane Signet as Commander" })).toBeTruthy();
+    expect(add.tabIndex).toBe(0);
+    expect(screen.getByRole("button", { name: "Add Sol Ring to Main deck" }).tabIndex).toBe(-1);
+    expect(screen.queryByRole("button", { name: /as Commander/ })).toBeNull();
   });
 
   it("an empty response is the only way to 'No cards match'", async () => {
@@ -268,7 +263,7 @@ describe("SearchPane", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[1][0])).toContain("name=sol");
     expect(screen.queryByText(/Search failed/)).toBeNull();
-    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(screen.getAllByRole("row")).toHaveLength(1);
   });
 
   it("a row click is an explicit inspection (onInspect), the response a passive preview (R4)", async () => {
@@ -293,13 +288,13 @@ describe("SearchPane", () => {
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(onPreview).toHaveBeenCalledTimes(2);
     expect(onInspect).not.toHaveBeenCalled();
-    const row = screen.getByRole("option", { name: /Sol Ring/ });
+    const row = screen.getByRole("row", { name: /Sol Ring/ });
     fireEvent.click(row);
     expect(onInspect).toHaveBeenCalledTimes(1);
     expect(onInspect.mock.calls[0][0].name).toBe("Sol Ring");
     expect(onPreview).toHaveBeenCalledTimes(2);
     // Touch: 44 px rows and actions on coarse pointers only.
-    expect(row.className).toContain("pointer-coarse:min-h-11");
+    expect(row.className).toContain("pointer-coarse:min-h-[52px]");
     expect(screen.getByRole("button", { name: "Add Sol Ring to Main deck" }).className).toContain(
       "pointer-coarse:h-11",
     );
@@ -320,7 +315,7 @@ describe("SearchPane", () => {
     respond([sol]);
     type(input, "sol");
     await settle();
-    fireEvent.click(screen.getByRole("option", { name: /Sol Ring/ }));
+    fireEvent.click(screen.getByRole("row", { name: /Sol Ring/ }));
     expect(onPreview).toHaveBeenCalledTimes(2);
   });
 
@@ -331,7 +326,7 @@ describe("SearchPane", () => {
     await settle();
     fireEvent.keyDown(input, { key: "Escape" });
     expect((input as HTMLInputElement).value).toBe("");
-    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    expect(screen.queryAllByRole("row")).toHaveLength(0);
   });
 });
 
@@ -348,7 +343,7 @@ describe("SearchPane — the materials (U3b, WAVE5 D4)", () => {
 describe("SearchPane — the title and the two-line selected row (FRESH-UI-EDITOR)", () => {
   it("a visible 'Find a card' h2 heads the sticky block in the deck pane's heading class, sr-only on phones", () => {
     const { input } = renderPane();
-    const heading = screen.getByRole("heading", { level: 2, name: "Find a card" });
+    const heading = screen.getByRole("heading", { level: 2, name: "Find a card for this deck" });
     expect(heading.className).toContain("text-sm font-semibold");
     // A 32 px row, so its text sits on the deck pane's "Deck" line (measured 131 to 151 px at 1440).
     expect(heading.className).toContain("flex h-8 items-center");
@@ -358,125 +353,36 @@ describe("SearchPane — the title and the two-line selected row (FRESH-UI-EDITO
     expect(heading.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("a row is a grid of thumb · name · meta · actions; selected or on touch the actions take a second row under the name; hover puts them in the meta's cell (LATER 550)", async () => {
-    const { input } = renderPane();
-    respond([sol, signet]);
-    type(input, "s");
-    await settle();
-    const [selected, rest] = screen.getAllByRole("option");
-    for (const row of [selected, rest]) {
-      expect(row.className).toContain(
-        "grid cursor-pointer grid-cols-[1.625rem_minmax(0,1fr)_auto]",
-      );
-      expect(row.className).toContain("aria-selected:gap-y-1");
-      expect(row.className).toContain("pointer-coarse:gap-y-1");
-      expect(row.className).toContain("pointer-coarse:min-h-11");
-      expect(row.className).not.toContain("flex ");
-      const [thumb, name, meta, actions] = [...row.children] as HTMLElement[];
-      expect(thumb.dataset.slot).toBe("thumb");
-      // The thumb spans both rows only once there are two: at rest the row is 44 px with the thumb centered.
-      expect(thumb.className).toContain(
-        "group-aria-selected/row:row-span-2 pointer-coarse:row-span-2",
-      );
-      expect(thumb.className).not.toMatch(/(^|\s)row-span-2/);
-      expect(name.dataset.slot).toBe("search-card-name");
-      expect(name.className).toContain("truncate");
-      // The name keeps its line and its truncation; no placement moves with hover.
-      expect(name.className).not.toMatch(/col-span|row-start|group-hover\/row:/);
-      expect(meta.dataset.slot).toBe("search-meta");
-      expect(meta.querySelector(".pip, [data-slot=pips], span")).not.toBeNull();
-      expect(actions.dataset.slot).toBe("search-actions");
-    }
-    // The selected row: the actions on the second row at every pointer, under the
-    // name, spanning the name and meta columns, right-aligned; hover changes nothing.
-    const [, , selMeta, selActions] = [...selected.children] as HTMLElement[];
-    const selClasses = selActions.className.split(" ");
-    for (const c of ["flex", "col-start-2", "col-end-4", "row-start-2", "justify-self-end"]) {
-      expect(selClasses).toContain(c);
-    }
-    expect(selClasses).not.toContain("hidden");
-    expect(selActions.className).not.toContain("group-hover/row:");
-    expect(selMeta.className).not.toContain("group-hover/row:");
-    // An unselected row: hidden at rest; on touch the same second row; hovered on
-    // a fine pointer, the meta's cell on the first line, the meta out of the way,
-    // so the row keeps its height and the rows below never move.
-    const [, , restMeta, restActions] = [...rest.children] as HTMLElement[];
-    expect(restActions.className.split(" ")).toContain("hidden");
-    for (const c of ["flex", "col-start-2", "col-end-4", "row-start-2", "justify-self-end"]) {
-      expect(restActions.className).toContain(`pointer-coarse:${c}`);
-    }
-    for (const c of ["flex", "col-start-3", "row-start-1"]) {
-      expect(restActions.className).toContain(`pointer-fine:group-hover/row:${c}`);
-    }
-    expect(restActions.className).not.toMatch(/(^|\s)group-hover\/row:/);
-    expect(restActions.className).not.toMatch(/group-hover\/row:(col-end|row-start-2|justify)/);
-    expect(restMeta.className).toContain("pointer-fine:group-hover/row:hidden");
-    // Hover shows the main add and Maybe only (the owner's second answer): the
-    // leader's button stays off a fine pointer's unselected row, never off the
-    // selected one, and never off touch.
-    const leaderOf = (row: HTMLElement) =>
-      within(row).getByRole("button", { name: /as Commander$/ }).className;
-    expect(leaderOf(rest)).toContain("pointer-fine:hidden");
-    expect(leaderOf(selected)).not.toContain("pointer-fine:hidden");
-    expect(leaderOf(rest)).not.toMatch(/pointer-coarse:hidden/);
-    expect(within(rest).getByRole("button", { name: /to Main deck$/ }).className).not.toContain(
-      "pointer-fine:hidden",
-    );
-    expect(selected.getAttribute("aria-selected")).toBe("true");
-    expect(rest.getAttribute("aria-selected")).toBe("false");
-    // The selection's look is the row's; an unselected row keeps the press.
-    expect(rest.className).toContain("active:bg-accent");
-  });
-
-  it("a hovered row keeps its mark (×N, In Maybe) beside the actions, which take a fourth column on that row; only the pips step aside", async () => {
-    const vault: CardWire = {
-      ...card({
-        name: "Mana Vault",
-        attrs: { type_line: "Artifact", oracle_text: "", mana_cost: "{1}" },
-      }),
-      image: null,
-    };
+  it("keeps names, costs, marks and actions visible together and offers the role on candidates", async () => {
     render(
       <SearchPane
         adapter={mtg}
         format={COMMANDER}
-        inDeckQty={new Map([[sol.id, 1]])}
+        inDeckQty={new Map([[sol.id, 2]])}
         inMaybe={new Set([signet.id])}
-        onAdd={vi.fn()}
         onMaybe={vi.fn()}
-        onPreview={() => {}}
+        onAdd={vi.fn()}
+        onPreview={vi.fn()}
       />,
     );
-    const input = screen.getByRole("combobox", { name: "Card search" });
-    // Mana Vault first, so the marked rows are unselected ones.
-    respond([vault, sol, signet]);
-    type(input, "a");
+    respond([
+      sol,
+      signet,
+      { ...card({ name: "Syr Konrad", isLeaderCandidate: true }), image: null },
+    ]);
+    type(screen.getByRole("combobox"), "s");
     await settle();
-    const [vaultRow, solRow, signetRow] = screen.getAllByRole("option");
-    expect(vaultRow.getAttribute("aria-selected")).toBe("true");
-    const parts = (row: HTMLElement) => {
-      const [, , meta, actions] = [...row.children] as HTMLElement[];
-      const pips = meta.lastElementChild as HTMLElement;
-      return { meta, actions, pips };
-    };
-    for (const [row, mark] of [
-      [solRow, "×1"],
-      [signetRow, "In Maybe"],
-    ] as const) {
-      const { meta, actions, pips } = parts(row);
-      expect(meta.textContent).toContain(mark);
-      // The cell stays for its mark; the pips leave under the pointer.
-      expect(meta.className).not.toContain("group-hover/row:hidden");
-      expect(pips.className).toContain("pointer-fine:group-hover/row:hidden");
-      expect(actions.className).toContain("pointer-fine:group-hover/row:col-start-4");
-      expect(actions.className).not.toContain("col-start-3");
+    const [owned, parked, role] = screen.getAllByRole("row");
+    for (const row of [owned, parked, role]) {
+      expect(row.querySelector("[data-slot=search-card-name]")).toBeTruthy();
+      expect(row.querySelector("[data-slot=search-meta]")).toBeTruthy();
+      expect(within(row).getByRole("button", { name: /to Main deck/ })).toBeTruthy();
     }
-    // The selected row hides nothing on hover; a row with no mark gives its cell up whole.
-    const sel = parts(vaultRow);
-    expect(sel.meta.className).not.toContain("group-hover/row:");
-    expect(sel.pips.className).not.toContain("group-hover/row:");
+    expect(within(owned).getByText("×2")).toBeTruthy();
+    expect(within(parked).getByText("In Maybe")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /to Maybe/ })).toHaveLength(1);
+    expect(within(role).getByRole("button", { name: "Add Syr Konrad as Commander" })).toBeTruthy();
   });
-
   it("×N rides the meta cell beside the pips, after the name and before the actions", async () => {
     render(
       <SearchPane
@@ -493,7 +399,9 @@ describe("SearchPane — the title and the two-line selected row (FRESH-UI-EDITO
     await settle();
     const meta = document.querySelector<HTMLElement>("[data-slot=search-meta]")!;
     expect(meta.textContent).toContain("×2");
-    expect(meta.nextElementSibling?.getAttribute("data-slot")).toBe("search-actions");
+    expect(meta.closest("[role=gridcell]")?.nextElementSibling?.getAttribute("data-slot")).toBe(
+      "search-actions",
+    );
   });
 });
 
@@ -538,7 +446,7 @@ describe("SearchPane — Maybe (MAYBE-LIST, the owner's follow-up)", () => {
     respond([sol]);
     type(input, "sol");
     await settle();
-    expect(actionsOf(screen.getByRole("option"))).toEqual(["Add", "Commander"]);
+    expect(actionsOf(screen.getByRole("row"))).toEqual(["Add"]);
     expect(screen.queryByRole("button", { name: "Add Sol Ring to Maybe" })).toBeNull();
   });
 
@@ -547,9 +455,9 @@ describe("SearchPane — Maybe (MAYBE-LIST, the owner's follow-up)", () => {
     respond([sol]);
     type(input, "4 sol");
     await settle();
-    expect(actionsOf(screen.getByRole("option"))).toEqual(["Add", "Maybe", "Commander"]);
+    expect(actionsOf(screen.getByRole("row"))).toEqual(["Add", "Maybe"]);
     const button = screen.getByRole("button", { name: "Add Sol Ring to Maybe" });
-    expect(button.className).toContain("pointer-coarse:h-11 pointer-coarse:px-3");
+    expect(button.className).toContain("pointer-coarse:h-11");
     fireEvent.click(button);
     expect(onMaybe).toHaveBeenCalledTimes(1);
     expect(onMaybe).toHaveBeenCalledWith(expect.objectContaining({ name: "Sol Ring" }), 4);
@@ -557,7 +465,7 @@ describe("SearchPane — Maybe (MAYBE-LIST, the owner's follow-up)", () => {
     // The row's own click (an inspection) never ran: the button is not a row tap.
     expect(onInspect).not.toHaveBeenCalled();
     expect(input.value).toBe("");
-    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    expect(screen.queryAllByRole("row")).toHaveLength(0);
     expect(document.activeElement).toBe(input);
   });
 
@@ -566,7 +474,7 @@ describe("SearchPane — Maybe (MAYBE-LIST, the owner's follow-up)", () => {
     respond([sol]);
     type(input, "sol");
     await settle();
-    expect(actionsOf(screen.getByRole("option"))).toEqual(["Swap in…", "Maybe", "Commander"]);
+    expect(actionsOf(screen.getByRole("row"))).toEqual(["Swap in…", "Maybe"]);
     fireEvent.click(screen.getByRole("button", { name: "Add Sol Ring to Maybe" }));
     expect(onMaybe).toHaveBeenCalledWith(expect.objectContaining({ name: "Sol Ring" }), 1);
     expect(onSwapIn).not.toHaveBeenCalled();
@@ -581,9 +489,9 @@ describe("SearchPane — Maybe (MAYBE-LIST, the owner's follow-up)", () => {
     respond([sol, signet]);
     type(input, "s");
     await settle();
-    const [solRow, signetRow] = screen.getAllByRole("option");
-    expect(actionsOf(solRow)).toEqual(["Add", "Commander"]);
-    expect(actionsOf(signetRow)).toEqual(["Add", "Commander"]);
+    const [solRow, signetRow] = screen.getAllByRole("row");
+    expect(actionsOf(solRow)).toEqual(["Add"]);
+    expect(actionsOf(signetRow)).toEqual(["Add"]);
     expect(solRow.querySelector("[data-slot=search-meta]")?.textContent).toContain("×1");
     expect(solRow.querySelector("[data-slot=in-maybe]")).toBeNull();
     expect(signetRow.querySelector("[data-slot=in-maybe]")?.textContent).toBe("In Maybe");
@@ -599,7 +507,7 @@ describe("SearchPane — Maybe (MAYBE-LIST, the owner's follow-up)", () => {
     expect(live.getAttribute("aria-live")).toBe("polite");
     expect(live.className).toContain("text-destructive");
     expect(input.value).toBe("sol");
-    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(screen.getAllByRole("row")).toHaveLength(1);
   });
 
   it("Shift+Enter parks the selected card with the box's quantity, then clears and refocuses the box (LATER 549)", async () => {
@@ -643,15 +551,10 @@ describe("SearchPane — Maybe (MAYBE-LIST, the owner's follow-up)", () => {
     expect(onAdd).toHaveBeenLastCalledWith(expect.anything(), "main", 1);
     cleanup();
     renderMaybe();
-    // Packed for the 295 px pane (three rows, measured): the leader's item, the
-    // longest, ends the line, after Maybe's and the quantity's.
-    expect([...hints().children].map((s) => s.textContent!.replace(/\s+/g, " ").trim())).toEqual([
-      "↑ ↓ select",
+    expect([...hints().children].map((s) => s.textContent)).toEqual([
       "Enter add",
-      "? shortcuts",
-      "Shift+Enter Maybe",
-      "“4 Name” sets quantity",
-      "Ctrl+Enter add as Commander",
+      "⇧+Enter Maybe",
+      "Shortcuts",
     ]);
   });
 
@@ -753,4 +656,69 @@ describe("results belong to the current query", () => {
     );
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+});
+
+describe("destination grid", () => {
+  it("gives same-name cards distinct buttons and one keyboard entry point", async () => {
+    const adapter = getAdapter("optcg");
+    render(
+      <SearchPane
+        adapter={adapter}
+        format={adapter.formats[0]}
+        inDeckQty={new Map()}
+        onAdd={vi.fn()}
+        onPreview={vi.fn()}
+      />,
+    );
+    const input = screen.getByRole("combobox");
+    respond(
+      ["EB02-010", "EB02-061", "EB04-061"].map((externalKey, i) => ({
+        ...card({
+          name: "Monkey.D.Luffy",
+          externalKey,
+        }),
+        attrs: { category: i === 1 ? "leader" : "character" },
+        image: null,
+      })),
+    );
+    type(input, "luffy");
+    await settle();
+    const add = screen.getByRole("button", { name: "Add Monkey.D.Luffy · EB02-010 to Deck" });
+    expect(
+      screen.getByRole("button", { name: "Add Monkey.D.Luffy · EB02-061 as Leader" }),
+    ).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: / as Leader$/ })).toHaveLength(1);
+    const grid = screen.getByRole("grid");
+    expect(grid.querySelectorAll("button[tabindex='0']")).toHaveLength(1);
+    expect(grid.querySelector("[role=option]")).toBeNull();
+    act(() => add.focus());
+    fireEvent.keyDown(add, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Add Monkey.D.Luffy · EB02-061 to Deck" }),
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Add Monkey.D.Luffy · EB02-061 as Leader" }),
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(document.activeElement).toBe(input);
+    expect((input as HTMLInputElement).value).toBe("luffy");
+  });
+});
+
+it("offers only compatible partners and teaches a basic in the commander's identity", () => {
+  const leader = card({
+    name: "A",
+    isLeaderCandidate: true,
+    ciMask: 4,
+    attrs: { type_line: "Legendary Creature", oracle_text: "", keywords: ["Partner"] },
+  });
+  const other = card({ name: "B", isLeaderCandidate: true });
+  expect(mtg.display.searchExample?.([leader])).toBe("Try “4 Swamp”");
+  expect(mtg.display.offersLeader(other, [])).toBe(true);
+  expect(mtg.display.offersLeader(other, [leader])).toBe(false);
+  expect(mtg.display.offersLeader({ ...other, attrs: leader.attrs }, [leader])).toBe(true);
+  const op = getAdapter("optcg");
+  expect(op.display.receiptLimit?.({ ...other, legality: [{ status: "restricted" }] })).toBe(1);
+  expect(op.display.receiptLimit?.({ ...other, legality: [{ status: "banned" }] })).toBeNull();
 });

@@ -38,7 +38,7 @@ import { useId, type ReactNode } from "react";
 import { CardImage } from "@/components/cards/card-image";
 import { GroupHeading } from "@/components/deck/deck-text-view";
 import { PRECON_COPY } from "@/lib/collection/precon-copy";
-import type { EditorCard, EditorEntry } from "@/lib/decks/editor-state";
+import { cardLabel, type EditorCard, type EditorEntry } from "@/lib/decks/editor-state";
 import type { DeckGroup } from "@/lib/decks/view-model";
 import type { GameAdapter } from "@/lib/games/types";
 import { cn } from "@/lib/utils";
@@ -113,7 +113,9 @@ export function DeckGridView({
                   <button
                     type="button"
                     onClick={() => onPreview(card)}
-                    aria-label={`Show ${card.name}`}
+                    data-zone={entry.zone}
+                    data-deck-card={card.id}
+                    aria-label={`Show ${cardLabel(adapter, card)}`}
                     aria-describedby={levelId}
                     className={`focus-visible:ring-ring/50 block w-full rounded-[4.75%/3.5%] outline-none focus-visible:ring-3 ${
                       level === "error"

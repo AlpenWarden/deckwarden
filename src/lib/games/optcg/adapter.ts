@@ -10,7 +10,7 @@ import type { CardData, FormatDef, GameAdapter, SearchFieldDef } from "../types"
 import { analyzeOptcg } from "./analyze";
 import { OPTCG_COLORLESS_HEX, OPTCG_COLORS } from "./colors";
 import { limitlessEventUrl } from "./limitless-map";
-import { validateOptcg } from "./validate";
+import { validateOptcg, isLeader, copyLimit } from "./validate";
 
 /**
  * Ingest-written attrs (punk-map.ts is the writer; changing the contract
@@ -202,7 +202,14 @@ export const optcgAdapter: GameAdapter<OptcgAttrs> = {
     // 1,615 upstream duplicate names (17 printed Enels): the printed id is
     // the only thing that identifies a card, so surface it everywhere.
     idBadge: (card: OptcgCard) => card.externalKey,
-    searchPlaceholder: "Add cards: try “4 OP01-025”",
+    offersLeader: isLeader,
+    startHint: "Your leader sets the colors you can play.",
+    receiptLimit: (card) =>
+      isLeader(card) ||
+      card.legality.some((e) => !e.condition && (e.status === "banned" || e.status === "not_legal"))
+        ? null
+        : copyLimit(card, 4),
+    searchPlaceholder: "Try “4 OP01-025”",
     importPlaceholder:
       "1 Enel (OP15-058)\n4 OP01-025\n…paste a sim-style list or a Limitless export.",
   },

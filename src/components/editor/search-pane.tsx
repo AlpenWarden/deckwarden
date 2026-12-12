@@ -1,90 +1,25 @@
 "use client";
 
-/**
- * Quick-add search pane (P1.2) — the flagship keyboard flow (build plan §7):
- * type to search, ArrowUp/Down to move, Enter adds to the main zone,
- * Ctrl/Cmd+Enter adds to the leader zone, and a `4 Sol Ring` prefix sets the
- * quantity. Per-result buttons cover the same actions for the mouse.
- *
- * R3 (C5 / F6 / F14): a thin shell over the pure state machine in
- * src/lib/decks/search-state.ts — the same 200 ms debounce, the same
- * /api/cards/search params and result limit, but "No cards match" renders
- * only once a response says so, "Search failed" carries a Retry, and the
- * live line clears on the next input. Rows show a tiny full-card thumbnail
- * (never cropped; One Piece rows have had the mirror's small WebP since
- * P4.9, and a row without one keeps a same-width spacer), the Add /
- * Commander actions are visible on the ACTIVE row and on coarse pointers
- * (the listbox owns focus, so focus-within cannot), and the hint line is
- * keycaps. Successful adds are announced by the editor's toast (F3); the
- * pane's live line carries only rejections. The `/` and `?` keys live in
- * DeckEditor's useEditorHotkeys — the editor focuses this pane through its
- * ref.
- *
- * R4: two preview channels. Responses and arrow moves are PASSIVE
- * (`onPreview` — the detail pane updates silently, on a phone too); a
- * click or tap on a row is an EXPLICIT inspection (`onInspect`, falling
- * back to `onPreview`), which the editor turns into the phone's card sheet
- * or the md drawer. Add never opens anything, and after a successful add
- * the box takes focus back — the repeated-adds flow at every tier. Rows
- * and their actions grow to 44 px on coarse pointers (`pointer-coarse:`).
- *
- * Y2a (a quiet first screen): the keycap hint line renders on fine
- * pointers only — a phone has no keyboard to hint at — and says ⌘ on a Mac
- * (decided after hydration, `useIsMac`).
- *
- * Y7b (WAVE4 D8): at the deck's maximum (`swapIn`), the main-list add —
- * the row's button, Enter and a double-click — becomes "Swap in…": the
- * editor's swap-in sheet opens (`onSwapIn`) and nothing is added yet. The
- * leader's button keeps its add. Once the swap lands the editor clears the
- * box (`reset`) and the closing sheet hands it focus (`element`), like an add.
- *
- * U3b (WAVE5 D4): the sticky block is the chrome material, so the results
- * passing under it show through, softened, and the ambient art with them;
- * solid for a reader who asked for less transparency or more contrast.
- *
- * MAYBE-LIST (the owner's follow-up): with `onMaybe` (a format with a Maybe
- * list) a row whose card is in neither the deck nor Maybe has a "Maybe"
- * button after the main add and before the leader's, at any deck size —
- * beside "Swap in…" at the maximum, where it parks a card without a swap.
- * It parks the box's quantity and, like an add, clears the box and takes
- * focus back; a refusal lands on the live line. A parked card's row says
- * "In Maybe" in its meta cell instead. Its key is Shift+Enter (LATER 549):
- * Enter and Ctrl/Cmd+Enter keep their adds, and the hint line names it.
- *
- * FRESH-UI-EDITOR (the Codex editor half, reconciled): the pane has a
- * visible title, "Find a card", in the deck pane's heading class and, like
- * its "Deck", sr-only on phones where the tab bar is the title (U4a). A
- * result row is a grid: the thumb, the name, then its meta (×N and the
- * pips) and the actions in one row at rest, so an unselected row on a fine
- * pointer keeps its geometry; on the SELECTED row, and on every row on a
- * coarse pointer (where the actions always show), the actions drop to a
- * second line under the name, right-aligned, so they never squeeze it; the
- * name keeps its line with its meta, and the pip column stays where every
- * other row has it. Hover on a fine pointer shows an unselected row's
- * actions in its meta's cell, on the first line (LATER 550, the owner's
- * pick): the row keeps its 44 px, since a layout that moved under the
- * pointer would change the row under it, and the name truncates under the
- * pointer. Hover shows the main add and Maybe only (the owner's second
- * answer, on measured widths): with the leader's button too, the name kept
- * 17 px at the maximum. The selected row and touch keep all three. Hover
- * hides only the pips: a row's mark (×N, "In Maybe") stays beside the
- * actions, which then take a fourth column on that row alone.
- *
- * Game knowledge (zone ids/labels, leader noun, pips, subtitles) comes off the
- * adapter — this component never mentions a specific game.
- */
+/** Quick add keeps editing focus in the combobox. The grid has one Tab
+ * stop. Arrows within it move between cards and their available actions. */
 import { RotateCwIcon } from "lucide-react";
-import { useEffect, useImperativeHandle, useReducer, useRef, type Ref } from "react";
+import { useEffect, useImperativeHandle, useState, useReducer, useRef, type Ref } from "react";
 
 import { CardImage } from "@/components/cards/card-image";
 import { CHROME_CLASS } from "@/components/chrome-material";
 import { CostPips } from "@/components/deck/cost-pips";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useIsMac } from "@/components/use-is-mac";
+
 import { Kbd } from "@/components/ui/kbd";
 import { thumbnailUrl } from "@/lib/cards/images";
-import { toEditorCard, type CardWire, type EditorCard } from "@/lib/decks/editor-state";
+import {
+  parseQuickAdd,
+  cardLabel,
+  toEditorCard,
+  type CardWire,
+  type EditorCard,
+} from "@/lib/decks/editor-state";
 import { MAYBE_COPY } from "@/lib/decks/maybe-copy";
 import { INITIAL_SEARCH_STATE, searchReducer } from "@/lib/decks/search-state";
 import type { FormatDef, GameAdapter } from "@/lib/games/types";
@@ -107,6 +42,11 @@ export interface SearchPaneHandle {
 }
 
 interface SearchPaneProps {
+  leaders?: readonly EditorCard[];
+  count?: number;
+  maybeCount?: number;
+  onShortcuts?: () => void;
+  onInvalidate?: (card: EditorCard) => void;
   adapter: GameAdapter;
   format: FormatDef;
   /** Copies of a card the deck holds (MAYBE-LIST: the playable list, never Maybe) — result badges. */
@@ -132,6 +72,11 @@ interface SearchPaneProps {
 }
 
 export function SearchPane({
+  leaders = [],
+  count = 0,
+  maybeCount = 0,
+  onShortcuts,
+  onInvalidate,
   adapter,
   format,
   inDeckQty,
@@ -169,7 +114,6 @@ export function SearchPane({
   const mainZone = format.zones.find((z) => !z.isLeaderZone);
   const leaderZone = format.zones.find((z) => z.isLeaderZone);
   const leaderNoun = adapter.display.leaderNoun;
-  const isMac = useIsMac();
 
   // Debounced fetch, keyed on the reducer's request token: every new query,
   // retry, add and clear mints a new one, so this effect runs exactly once
@@ -241,6 +185,7 @@ export function SearchPane({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       moveSel(1);
@@ -262,8 +207,37 @@ export function SearchPane({
     }
   };
 
+  const [cell, setCell] = useState("add");
+  const navigateGrid = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const { key, currentTarget: grid, target } = event;
+    if (!(target instanceof HTMLButtonElement)) return;
+    if (key === "Escape") {
+      event.preventDefault();
+      inputRef.current?.focus();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+    event.preventDefault();
+    const row = target.closest("[role=row]")!;
+    const actions = Array.from(row.querySelectorAll("button"));
+    const index = actions.indexOf(target);
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      const next = (sel + (key === "ArrowUp" ? -1 : 1) + results.length) % results.length;
+      const buttons = grid.children[next]?.querySelectorAll("button");
+      const same = Array.from(buttons).find((b) => b.dataset.action === target.dataset.action);
+      (same ?? buttons[1] ?? buttons[0])?.focus();
+    } else {
+      const next =
+        key === "Home"
+          ? 0
+          : key === "End"
+            ? actions.length - 1
+            : index + (key === "ArrowLeft" ? -1 : 1);
+      actions[next]?.focus();
+    }
+  };
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-w-0 flex-col">
       {/* Sticky (C12): the box, the keycap hint and the live line stay put
           while the results scroll under them inside the search section. */}
       <div className={cn(CHROME_CLASS, "sticky top-0 z-10 px-3 pt-3 pb-1")}>
@@ -271,7 +245,7 @@ export function SearchPane({
             32 px row, so the two titles share one line (the deck pane's summary
             row is the ring's 32 px); on phones the tab is the title. */}
         <h2 className="mb-1 flex h-8 items-center text-sm font-semibold max-md:sr-only">
-          Find a card
+          Find a card for this deck
         </h2>
         {/* U10a (WAVE5.md D10): the Input primitive at the pane's 36 px; the
             combobox wiring passes through untouched (search-pane.test pins it). */}
@@ -279,222 +253,261 @@ export function SearchPane({
           ref={inputRef}
           type="text"
           value={raw}
-          onChange={(e) => dispatch({ type: "input", raw: e.target.value })}
+          onChange={(e) => {
+            if (results[sel] && parseQuickAdd(e.target.value).query !== query)
+              onInvalidate?.(results[sel]);
+            setCell("add");
+            dispatch({ type: "input", raw: e.target.value });
+          }}
           onKeyDown={onKeyDown}
-          placeholder={adapter.display.searchPlaceholder}
+          placeholder={
+            adapter.display.searchExample?.(leaders) ?? adapter.display.searchPlaceholder
+          }
           autoFocus
           autoComplete="off"
           spellCheck={false}
           role="combobox"
+          aria-autocomplete="list"
+          aria-haspopup="grid"
+          aria-busy={busy}
           aria-expanded={results.length > 0}
           aria-controls="quick-add-results"
           aria-activedescendant={results.length > 0 ? `search-result-${sel}` : undefined}
           aria-label="Card search"
           className="bg-card dark:bg-input/30 h-9 shrink-0 px-3"
         />
-        <p
+        <div
           data-slot="search-hints"
-          className="text-muted-foreground mt-1.5 flex flex-wrap gap-x-3 text-xs leading-5 pointer-coarse:hidden"
+          className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 text-xs leading-5 pointer-coarse:hidden"
         >
-          <span>
-            <Kbd>↑</Kbd> <Kbd>↓</Kbd> select
-          </span>
           <span>
             <Kbd>Enter</Kbd> {swapping ? "swap in" : "add"}
           </span>
-          {/* LATER 549: the order packs the line into three rows in the 295 px
-              pane with Shift+Enter's item, on a Mac and off it ("Shift", "Ctrl"),
-              at any deck size; the leader's item, the longest, ends it. */}
-          <span>
-            <Kbd>?</Kbd> shortcuts
-          </span>
           {onMaybe && (
             <span>
-              <Kbd>{isMac ? "⇧" : "Shift"}</Kbd>+<Kbd>Enter</Kbd> {MAYBE_COPY.keyHint}
+              <Kbd>⇧</Kbd>+<Kbd>Enter</Kbd> {MAYBE_COPY.keyHint}
             </span>
           )}
-          <span>“4 Name” sets quantity</span>
-          {leaderZone && (
-            <span>
-              <Kbd>{isMac ? "⌘" : "Ctrl"}</Kbd>+<Kbd>Enter</Kbd> add as {leaderNoun}
+          <button
+            type="button"
+            onClick={onShortcuts}
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            Shortcuts
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5 border-b px-1 py-2 text-xs text-muted-foreground tabular-nums">
+          <span className="inline-flex items-center gap-1.5">
+            <i
+              aria-hidden
+              data-pile="deck"
+              className="h-3.5 w-2.5 rounded-[2px] border border-[#b99555]"
+            />
+            Deck{" "}
+            <b className="text-foreground">
+              {count}
+              {format.deckSize.max !== null && " / " + format.deckSize.max}
+            </b>
+          </span>
+          {onMaybe && (
+            <span className="inline-flex items-center gap-1.5">
+              <i
+                aria-hidden
+                data-pile="maybe"
+                className="h-3.5 w-2.5 rotate-12 rounded-[2px] border border-[#b99555]"
+              />
+              Maybe <b className="text-foreground">{maybeCount}</b>
             </span>
           )}
-        </p>
+        </div>
         <p
           aria-live="polite"
           className={cn(
-            "mt-1 min-h-5 text-xs",
+            "text-xs empty:hidden py-1",
             notice?.tone === "err" ? "text-destructive" : "text-muted-foreground",
           )}
         >
           {busy ? "Searching…" : notice?.text}
         </p>
       </div>
-
-      <ul
+      <div
         id="quick-add-results"
-        aria-busy={busy}
-        role="listbox"
+        role="grid"
+        onKeyDown={navigateGrid}
         aria-label="Search results"
-        className="space-y-0.5 px-3 pb-3"
+        aria-busy={busy}
+        className="px-3 pb-3"
       >
         {results.map((card, i) => {
           const owned = inDeckQty.get(card.id) ?? 0;
+          const parked = inMaybe?.has(card.id);
+          const label = cardLabel(adapter, card);
           const thumb = thumbnailUrl(card.image);
           const selected = i === sel;
-          // The row's mark, which hover keeps beside the actions (×N, or "In Maybe").
-          const marked = owned > 0 || (inMaybe?.has(card.id) ?? false);
+          const badge = adapter.display.idBadge?.(card);
+          const stats = adapter.display.rowStats?.(card);
+          const role = leaderZone && adapter.display.offersLeader(card, leaders);
+          const park = onMaybe && !owned && !parked;
+          const current =
+            (cell === "maybe" && !park) || (cell === "leader" && !role) ? "add" : cell;
+          const tab = (action: string) => (selected && current === action ? 0 : -1);
           return (
-            <li
+            <div
               key={card.id}
-              id={`search-result-${i}`}
-              role="option"
+              role="row"
+              aria-label={label}
               aria-selected={selected}
-              className={cn(
-                // The row's grid (FRESH-UI-EDITOR): the thumb, the name, the meta.
-                // Selected, or on a coarse pointer, the actions take a second row
-                // under the name and its meta (gap-y only then); hovered on a fine
-                // pointer they take the meta's cell (LATER 550), so the row keeps
-                // its 44 px and nothing below it moves.
-                "group/row grid cursor-pointer grid-cols-[1.625rem_minmax(0,1fr)_auto] items-center gap-x-2 rounded-md px-2 py-1 text-sm aria-selected:gap-y-1 pointer-coarse:min-h-11 pointer-coarse:gap-y-1",
-                // U3a: a press shows the hit (the selection's look) before the add's toast.
-                selected
-                  ? "bg-accent text-accent-foreground"
-                  : "hover:bg-muted/60 active:bg-accent active:text-accent-foreground",
-              )}
+              id={`search-result-${i}`}
+              onFocus={(e) => {
+                const button = e.target;
+                if (button instanceof HTMLButtonElement) setCell(button.dataset.action ?? "add");
+                if (!selected) {
+                  dispatch({ type: "select", index: i });
+                  onPreview(card);
+                }
+              }}
               onClick={() => {
                 dispatch({ type: "select", index: i });
                 (onInspect ?? onPreview)(card);
               }}
-              onDoubleClick={() => addMain(card, qty)}
+              onDoubleClick={(e) => {
+                if (!(e.target as Element).closest("[data-slot=search-actions]"))
+                  addMain(card, qty);
+              }}
+              className={cn(
+                "grid min-h-12 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-[7px] px-1 py-1 text-sm pointer-coarse:min-h-[52px] active:bg-accent active:text-accent-foreground",
+                selected
+                  ? "rounded-md bg-accent text-accent-foreground"
+                  : "shadow-[inset_0_-1px_var(--border)] hover:bg-muted/60",
+              )}
             >
-              {/* Thumbnail (F6): the full card at 36 px tall — never cropped —
-                  in a box of that width whether or not an image exists, so
-                  every row aligns (P4.9's One Piece thumbnails changed no layout). */}
-              <span
-                aria-hidden
-                data-slot="thumb"
-                className="h-9 w-[1.625rem] shrink-0 overflow-hidden rounded-[2px] group-aria-selected/row:row-span-2 pointer-coarse:row-span-2"
-              >
-                {thumb && (
-                  <CardImage src={thumb} alt="" width={146} height={204} className="h-9 w-auto" />
-                )}
-              </span>
-              {/* The name: one line beside its meta; the actions never share it once shown by state. */}
-              <span data-slot="search-card-name" className="min-w-0 truncate">
-                {card.name}
-                {/* Printed-id chip (P4.6): OP names don't identify a card —
-                    two Enel leaders exist; the chip is the disambiguator. */}
-                {adapter.display.idBadge?.(card) && (
-                  <span className="text-muted-foreground ml-1.5 text-xs">
-                    {adapter.display.idBadge(card)}
+              <div role="gridcell" className="min-w-0">
+                <button
+                  type="button"
+                  data-action="inspect"
+                  aria-label={"Inspect " + label}
+                  tabIndex={tab("inspect")}
+                  className="flex w-full items-center gap-[7px] text-left pointer-coarse:min-h-11"
+                >
+                  <span
+                    aria-hidden
+                    data-slot="thumb"
+                    className="h-9 w-[1.625rem] shrink-0 overflow-hidden rounded-[2px]"
+                  >
+                    {thumb && (
+                      <CardImage
+                        src={thumb}
+                        alt=""
+                        width={146}
+                        height={204}
+                        className="h-9 w-auto"
+                      />
+                    )}
                   </span>
-                )}
-              </span>
-              {/* The meta cell: ×N and the pips together, at the row's right edge like
-                  every other row's pips, whichever line the actions take. A hovered
-                  unselected row on a fine pointer hides its pips for its actions; a
-                  row with a mark (×N, "In Maybe") keeps the mark, and its actions take
-                  a fourth column, which the grid makes for that row alone. */}
-              <span
-                data-slot="search-meta"
-                className={cn(
-                  "flex shrink-0 items-center gap-2",
-                  !selected && !marked && "pointer-fine:group-hover/row:hidden",
-                )}
-              >
-                {owned > 0 && (
-                  <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                    ×{owned}
+                  <span className="min-w-0">
+                    <span
+                      data-slot="search-card-name"
+                      className={cn(
+                        "block leading-[1.25] [overflow-wrap:anywhere]",
+                        selected && "font-semibold",
+                      )}
+                    >
+                      {card.name}
+                    </span>
+                    <span
+                      data-slot="search-meta"
+                      className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground tabular-nums"
+                    >
+                      {badge && <span>{badge}</span>}
+                      <CostPips html={adapter.display.costHtml(card)} className="flex flex-wrap" />
+                      {stats && <span>{stats}</span>}
+                      {owned > 0 ? (
+                        <span>×{owned}</span>
+                      ) : (
+                        parked && <span data-slot="in-maybe">{MAYBE_COPY.inMaybe}</span>
+                      )}
+                    </span>
                   </span>
-                )}
-                {/* MAYBE-LIST: a parked card says so; its Add moves it into the deck. */}
-                {owned === 0 && inMaybe?.has(card.id) && (
-                  <span data-slot="in-maybe" className="text-muted-foreground shrink-0 text-xs">
-                    {MAYBE_COPY.inMaybe}
-                  </span>
-                )}
-                <CostPips
-                  html={adapter.display.costHtml(card)}
-                  className={cn(
-                    "shrink-0 text-xs",
-                    !selected && "pointer-fine:group-hover/row:hidden",
-                  )}
-                />
-              </span>
-              {/* Actions on the active row and on touch: selected or on touch they
-                  take the second row, right-aligned. Hover on a fine pointer shows
-                  them on the rest in the meta's cell, the row's first line (LATER
-                  550: placed nowhere, they wrapped to a new row and the row grew). */}
-              <span
+                </button>
+              </div>
+              <div
                 data-slot="search-actions"
+                role="presentation"
                 className={cn(
-                  "shrink-0 gap-1",
-                  selected
-                    ? "col-start-2 col-end-4 row-start-2 flex justify-self-end"
-                    : "hidden pointer-coarse:col-start-2 pointer-coarse:col-end-4 pointer-coarse:row-start-2 pointer-coarse:flex pointer-coarse:justify-self-end pointer-fine:group-hover/row:row-start-1 pointer-fine:group-hover/row:flex",
-                  !selected &&
-                    (marked
-                      ? "pointer-fine:group-hover/row:col-start-4"
-                      : "pointer-fine:group-hover/row:col-start-3"),
+                  "grid items-center justify-items-end gap-1",
+                  onMaybe
+                    ? "grid-cols-[auto_56px] pointer-coarse:grid-cols-[auto_66px]"
+                    : "grid-cols-1",
                 )}
               >
                 {mainZone && (
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    className="pointer-coarse:h-11 pointer-coarse:px-3"
-                    aria-label={
-                      swapping ? `Swap in ${card.name}…` : `Add ${card.name} to ${mainZone.label}`
-                    }
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      addMain(card, qty);
-                    }}
-                  >
-                    {swapping ? "Swap in…" : "Add"}
-                  </Button>
+                  <div role="gridcell">
+                    <Button
+                      size="xs"
+                      data-action="add"
+                      tabIndex={tab("add")}
+                      variant={selected ? "default" : "ghost"}
+                      className={cn(
+                        "h-[30px] px-1 font-semibold pointer-coarse:h-11",
+                        swapping
+                          ? "w-[72px] pointer-coarse:w-20"
+                          : "w-[50px] pointer-coarse:w-[60px]",
+                        !selected &&
+                          "bg-emerald-800/10 text-emerald-800 dark:bg-emerald-300/10 dark:text-emerald-200",
+                      )}
+                      aria-label={
+                        swapping ? `Swap in ${label}…` : `Add ${label} to ${mainZone.label}`
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addMain(card, qty);
+                      }}
+                    >
+                      {swapping ? "Swap in…" : "Add"}
+                    </Button>
+                  </div>
                 )}
-                {/* MAYBE-LIST: at any deck size, while the card is in neither list. */}
-                {onMaybe && owned === 0 && !inMaybe?.has(card.id) && (
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    className="pointer-coarse:h-11 pointer-coarse:px-3"
-                    aria-label={MAYBE_COPY.buttonLabel(card.name)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      maybe(card, qty);
-                    }}
-                  >
-                    {MAYBE_COPY.button}
-                  </Button>
+                {park && (
+                  <div role="gridcell">
+                    <Button
+                      data-action="maybe"
+                      tabIndex={tab("maybe")}
+                      size="xs"
+                      variant="ghost"
+                      className="h-[30px] w-[56px] px-1 text-muted-foreground pointer-coarse:h-11 pointer-coarse:w-[66px]"
+                      aria-label={MAYBE_COPY.buttonLabel(label)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        maybe(card, qty);
+                      }}
+                    >
+                      Maybe
+                    </Button>
+                  </div>
                 )}
-                {/* LATER 550 (the owner's second answer): not on a hovered row on a fine
-                    pointer, where its width left the name one letter at the maximum;
-                    the selected row, touch and Ctrl/Cmd+Enter keep it. */}
-                {leaderZone && (
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    className={cn(
-                      "pointer-coarse:h-11 pointer-coarse:px-3",
-                      !selected && "pointer-fine:hidden",
-                    )}
-                    aria-label={`Add ${card.name} as ${leaderNoun}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      add(card, leaderZone.id, 1);
-                    }}
-                  >
-                    {leaderNoun}
-                  </Button>
+                {role && (
+                  <div role="gridcell" className="col-span-full">
+                    <Button
+                      data-action="leader"
+                      tabIndex={tab("leader")}
+                      size="xs"
+                      variant="outline"
+                      className="h-[30px] pointer-coarse:h-11"
+                      aria-label={`Add ${label} as ${leaderNoun}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        add(card, leaderZone.id, 1);
+                      }}
+                    >
+                      {leaderNoun}
+                    </Button>
+                  </div>
                 )}
-              </span>
-            </li>
+              </div>
+            </div>
           );
         })}
-      </ul>
+      </div>
       {status === "empty" && (
         <p className="text-muted-foreground px-3 pb-3 text-sm">No cards match “{query}”.</p>
       )}

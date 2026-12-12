@@ -24,9 +24,10 @@ import type { CardData, DeckSnapshot, ValidationIssue, ZoneDef } from "../types"
 import type { OptcgAttrs } from "./adapter";
 
 type OptcgCard = CardData<OptcgAttrs>;
+export const isLeader = (card: OptcgCard) => card.attrs.category === "leader";
 
 /** Per-card-number copy limit: 4, or 1 while a `restricted` row is in force. */
-function copyLimit(card: OptcgCard, fallback: number): number {
+export function copyLimit(card: OptcgCard, fallback: number): number {
   for (const entry of card.legality) {
     if (!entry.condition && entry.status === "restricted") return 1;
   }
@@ -129,7 +130,7 @@ export function validateOptcg(
     .map((e) => cards.get(e.cardId))
     .filter((c): c is OptcgCard => c != null);
 
-  const ineligible = leaders.filter((c) => c.attrs.category !== "leader");
+  const ineligible = leaders.filter((c) => !isLeader(c));
   if (ineligible.length) {
     issues.push({
       code: "LEADER_INELIGIBLE",

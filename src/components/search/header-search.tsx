@@ -27,7 +27,7 @@
  * the game, the answering one for this text or else the page's.
  *
  * Two layouts, one form (so one search landmark, "Cards", and one combobox,
- * "Search cards"):
+ * "Search all cards"):
  * - md and up: the box sits inline before the account slot, growing to
  *   24 rem, h-9 inside the h-14 row. Below lg the Appearance label and the
  *   account name show as icons, so a 768 px row leaves the box about
@@ -322,8 +322,8 @@ export function HeaderSearch() {
               readGame();
             }}
             footerNoun="card"
-            placeholder="Search cards…"
-            aria-label="Search cards"
+            placeholder="Search all cards…"
+            aria-label="Search all cards"
             inputClassName={INPUT_CLASS}
             fallback={{ game: OTHER_GAME[game], names: GAME_NAMES }}
             onAnswer={setAnswered}
@@ -357,7 +357,7 @@ export function HeaderSearch() {
         type="button"
         variant="ghost"
         size="icon"
-        aria-label="Search cards"
+        aria-label="Search all cards"
         aria-expanded={open}
         aria-controls={formId}
         className={cn("md:hidden", open && "invisible")}

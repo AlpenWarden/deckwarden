@@ -19,6 +19,7 @@ export function ShortcutsSheet({
   leaderNoun,
   maybe = false,
   onClose,
+  finalFocus,
 }: {
   mainZoneLabel: string;
   /** Absent when the format has no leader zone (none today). */
@@ -26,6 +27,7 @@ export function ShortcutsSheet({
   /** The format has a Maybe list, so Shift+Enter parks a card (LATER 549). */
   maybe?: boolean;
   onClose: () => void;
+  finalFocus?: () => boolean;
 }) {
   const rows: { keys: ReactNode; what: string }[] = [
     { keys: <Kbd>/</Kbd>, what: "Focus search" },
@@ -67,6 +69,10 @@ export function ShortcutsSheet({
           },
         ]
       : []),
+    {
+      keys: <Kbd>Tab</Kbd>,
+      what: "Enter the results once. Use ← and → for actions, ↑ and ↓ for cards, Esc to return to search.",
+    },
     { keys: <Kbd>Esc</Kbd>, what: "Clear the search" },
     {
       keys: <span className="font-mono text-xs">4 Name</span>,
@@ -75,7 +81,7 @@ export function ShortcutsSheet({
     { keys: <Kbd>?</Kbd>, what: "Open this sheet" },
   ];
   return (
-    <Modal label="Keyboard shortcuts" onClose={onClose}>
+    <Modal finalFocus={finalFocus} label="Keyboard shortcuts" onClose={onClose}>
       <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2.5 text-sm">
         {rows.map((row) => (
           <Fragment key={row.what}>

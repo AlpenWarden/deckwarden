@@ -91,7 +91,7 @@ import { CostPips } from "@/components/deck/cost-pips";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup, ButtonGroupText } from "@/components/ui/button-group";
 import { PRECON_COPY } from "@/lib/collection/precon-copy";
-import type { EditorCard, EditorEntry } from "@/lib/decks/editor-state";
+import { cardLabel, type EditorCard, type EditorEntry } from "@/lib/decks/editor-state";
 import type { DeckGroup } from "@/lib/decks/view-model";
 import type { GameAdapter } from "@/lib/games/types";
 import { cn } from "@/lib/utils";
@@ -295,7 +295,7 @@ export function DeckTextView({
           }
         >
           {headings && <GroupHeading label={group.label} qty={group.qty} sticky={stickyHeaders} />}
-          <ul className={headings ? "mt-1" : undefined}>
+          <ul className={cn("@container/list", headings && "mt-1")}>
             {group.items.map(({ entry, card }) => {
               const rowKey = `${entry.zone}:${entry.cardId}`;
               const popping = pop !== null && pop.key === rowKey;
@@ -306,6 +306,8 @@ export function DeckTextView({
               const nameButton = (
                 <button
                   type="button"
+                  data-zone={entry.zone}
+                  data-deck-card={card.id}
                   onClick={() => onPreview(card)}
                   // U4a: on touch an editable row's name is its row's height,
                   // a 44 px target like the steppers beside it.
@@ -326,7 +328,22 @@ export function DeckTextView({
                     />
                   )}
                   {/* A captioned name keeps its width; the caption truncates first (DECK-TOKENS). */}
-                  <span className={words ? "shrink-0" : "truncate"}>{card.name}</span>
+                  <span
+                    className={
+                      badge
+                        ? "min-w-0 [overflow-wrap:anywhere] font-medium"
+                        : words
+                          ? "shrink-0"
+                          : "truncate"
+                    }
+                  >
+                    {card.name}
+                    {badge && (
+                      <span className="text-muted-foreground block font-normal text-xs">
+                        {badge}
+                      </span>
+                    )}
+                  </span>
                   {/* Owned mark (P3.7): inside the truncating name button, so it
                             never shifts the row's steppers or pips. */}
                   {owned?.has(card.id) && (
@@ -351,13 +368,6 @@ export function DeckTextView({
                       <CirclePlusIcon aria-hidden className="size-3.5" />
                     </span>
                   )}
-                  {/* Printed id (C13) and the row stats (C15) — One Piece; Magic declares neither. */}
-                  {badge && <span className="text-muted-foreground shrink-0 text-xs">{badge}</span>}
-                  {stats && (
-                    <span className="text-muted-foreground shrink-0 font-mono text-xs">
-                      {stats}
-                    </span>
-                  )}
                   {words && (
                     <span
                       data-slot="caption"
@@ -372,7 +382,9 @@ export function DeckTextView({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={removeLabel ? removeLabel(card) : `Remove ${card.name}`}
+                  aria-label={
+                    removeLabel ? removeLabel(card) : `Remove ${cardLabel(adapter, card)}`
+                  }
                   className={REVEAL_CLASS}
                   onClick={() => onRemove(entry.zone, entry.cardId)}
                 >
@@ -384,16 +396,21 @@ export function DeckTextView({
                   key={rowKey}
                   className={cn(
                     "group/row hover:bg-muted/60 flex items-center gap-1 rounded-md px-1 py-0.5 text-sm",
-                    editable && "pointer-coarse:min-h-11",
+                    editable && !badge && "pointer-coarse:min-h-11",
+                    badge &&
+                      "min-h-14 grid grid-cols-[auto_minmax(0,1fr)_auto_auto] @max-[22rem]/list:grid-cols-[auto_minmax(0,1fr)_auto]",
                     rowAction && "pointer-coarse:flex-wrap",
                   )}
                 >
                   {onSetQty ? (
-                    <ButtonGroup className="shrink-0">
+                    <ButtonGroup
+                      aria-label={`Quantity of ${cardLabel(adapter, card)}`}
+                      className="shrink-0"
+                    >
                       <Button
                         variant="ghost"
                         size="icon-xs"
-                        aria-label={`One fewer ${card.name}`}
+                        aria-label={`One fewer ${cardLabel(adapter, card)}`}
                         className={REVEAL_CLASS}
                         onClick={() => onSetQty(entry.zone, entry.cardId, entry.qty - 1)}
                       >
@@ -412,7 +429,7 @@ export function DeckTextView({
                       <Button
                         variant="ghost"
                         size="icon-xs"
-                        aria-label={`One more ${card.name}`}
+                        aria-label={`One more ${cardLabel(adapter, card)}`}
                         className={REVEAL_CLASS}
                         onClick={() => onSetQty(entry.zone, entry.cardId, entry.qty + 1)}
                       >
@@ -440,16 +457,21 @@ export function DeckTextView({
                     className={cn(
                       "inline-flex min-w-20 shrink-0 justify-end text-sm [--pip-size:0.8em]",
                       editable && "pointer-coarse:min-w-12",
+                      badge &&
+                        "min-w-0 pointer-coarse:min-w-0 flex-col items-end gap-0.5 @max-[22rem]/list:row-start-2 @max-[22rem]/list:col-span-full @max-[22rem]/list:flex-row @max-[22rem]/list:justify-start @max-[22rem]/list:gap-2",
                     )}
                   >
                     <CostPips html={adapter.display.costHtml(card)} />
+                    {stats && (
+                      <span className="text-muted-foreground font-mono text-xs">{stats}</span>
+                    )}
                   </span>
                   {onSwap &&
                     (canSwap?.(entry, card) ? (
                       <Button
                         variant="ghost"
                         size="icon-xs"
-                        aria-label={`Swap ${card.name}…`}
+                        aria-label={`Swap ${cardLabel(adapter, card)}…`}
                         title="Swap…"
                         data-swap-row={card.id}
                         className={REVEAL_CLASS}

@@ -279,14 +279,14 @@ describe("DeckEditor (draft) across the tiers", () => {
     // Typing previews into the Card panel silently — no sheet.
     fireEvent.change(input, { target: { value: "sol" } });
     await settle();
-    expect(screen.getAllByRole("option")).toHaveLength(2);
+    expect(screen.getAllByRole("row")).toHaveLength(2);
     const tools = section("Card detail and suggestions");
     expect(within(tools).getByRole("heading", { name: "Sol Ring" })).toBeTruthy();
     expect(sheetPopup()).toBeNull();
     expect(document.activeElement).toBe(input);
 
     // A row tap is an explicit inspection: the sheet opens with the card; Escape closes it.
-    fireEvent.click(screen.getByRole("option", { name: /Arcane Signet/ }));
+    fireEvent.click(screen.getByRole("row", { name: /Arcane Signet/ }));
     await act(async () => {});
     const sheet = screen.getByRole("dialog", { name: "Arcane Signet" });
     // Two headings by design: the sr-only DrawerTitle and the body's own name.
@@ -308,7 +308,7 @@ describe("DeckEditor (draft) across the tiers", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Search" }));
     expect(screen.getByRole("combobox", { name: "Card search" })).toBe(input);
     expect((input as HTMLInputElement).value).toBe("sol");
-    expect(screen.getAllByRole("option")).toHaveLength(2);
+    expect(screen.getAllByRole("row")).toHaveLength(2);
     expect(posts()).toBe(0);
     expect(saveStatus()).toBe("saved");
 
@@ -324,7 +324,7 @@ describe("DeckEditor (draft) across the tiers", () => {
     expect(document.querySelector("[data-tier]")?.getAttribute("data-tier")).toBe("wide");
     expect(screen.getByRole("combobox", { name: "Card search" })).toBe(input);
     expect((input as HTMLInputElement).value).toBe("sol");
-    expect(screen.getAllByRole("option")).toHaveLength(2);
+    expect(screen.getAllByRole("row")).toHaveLength(2);
     expect(
       within(section("Card detail and suggestions")).getByRole("heading", {
         name: "Arcane Signet",
@@ -385,7 +385,7 @@ describe("DeckEditor (draft) across the tiers", () => {
     fireEvent.change(input, { target: { value: "sol" } });
     await settle();
     expect(screen.queryByRole("dialog", { name: "Tools" })).toBeNull();
-    fireEvent.click(screen.getByRole("option", { name: /Arcane Signet/ }));
+    fireEvent.click(screen.getByRole("row", { name: /Arcane Signet/ }));
     await act(async () => {});
     const reopened = screen.getByRole("dialog", { name: "Tools" });
     expect(within(reopened).getByRole("heading", { name: "Arcane Signet" })).toBeTruthy();
@@ -731,12 +731,15 @@ describe("DeckEditor — a commander add returns the phone to the Deck pane (P2.
     const input = screen.getByRole("combobox", { name: "Card search" });
     fireEvent.change(input, { target: { value: "sol" } });
     await settle();
-    expect(screen.getAllByRole("option")).toHaveLength(2);
+    expect(screen.getAllByRole("row")).toHaveLength(2);
   }
 
-  it("phone: the row's Commander button adds and switches to the Deck pane · one create", async () => {
+  it("phone: the exceptional Commander shortcut adds and switches to the Deck pane · one create", async () => {
     await withResults(375);
-    fireEvent.click(screen.getByRole("button", { name: "Add Sol Ring as Commander" }));
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Card search" }), {
+      key: "Enter",
+      ctrlKey: true,
+    });
     expect(screen.getByRole("tab", { name: /^Deck/ }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("tab", { name: "Search" }).getAttribute("aria-selected")).toBe("false");
     expect(screen.getByRole("tab", { name: /^Deck/ }).textContent).toBe("Deck · 1");
@@ -759,7 +762,10 @@ describe("DeckEditor — a commander add returns the phone to the Deck pane (P2.
 
   it("md: a commander add opens no drawer — the deck is already on screen", async () => {
     await withResults(1024);
-    fireEvent.click(screen.getByRole("button", { name: "Add Sol Ring as Commander" }));
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Card search" }), {
+      key: "Enter",
+      ctrlKey: true,
+    });
     await act(async () => {});
     expect(screen.queryByRole("dialog", { name: "Tools" })).toBeNull();
     expect(within(section("Deck list")).getByText("Sol Ring")).toBeTruthy();
@@ -767,7 +773,10 @@ describe("DeckEditor — a commander add returns the phone to the Deck pane (P2.
 
   it("wide: a commander add changes nothing but the deck", async () => {
     await withResults(1440);
-    fireEvent.click(screen.getByRole("button", { name: "Add Sol Ring as Commander" }));
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Card search" }), {
+      key: "Enter",
+      ctrlKey: true,
+    });
     // The success toast is the one legitimate popup; no Tools drawer, no sheet.
     expect(screen.queryByRole("dialog", { name: "Tools" })).toBeNull();
     expect(sheetPopup()).toBeNull();
@@ -883,7 +892,7 @@ describe("DeckEditor — the pane's Printings collapsible (W6, D5)", () => {
     // (the open state is per card), and opening it is viewer-only.
     fireEvent.change(input, { target: { value: "arcane" } });
     await settle();
-    fireEvent.click(screen.getByRole("option", { name: /Arcane Signet/ }));
+    fireEvent.click(screen.getByRole("row", { name: /Arcane Signet/ }));
     await act(async () => {});
     expect(within(tools()).getByRole("heading", { name: "Arcane Signet" })).toBeTruthy();
     const signetTrigger = within(tools()).getByRole("button", { name: /^Printings/ });
@@ -905,7 +914,7 @@ describe("DeckEditor — the pane's Printings collapsible (W6, D5)", () => {
     // request from the top of the test stands (the verify list's item 2).
     fireEvent.change(input, { target: { value: "sol ring" } });
     await settle();
-    fireEvent.click(screen.getByRole("option", { name: /Sol Ring/ }));
+    fireEvent.click(screen.getByRole("row", { name: /Sol Ring/ }));
     await act(async () => {});
     fireEvent.click(within(tools()).getByRole("button", { name: /^Printings/ }));
     await act(async () => {});
@@ -942,7 +951,7 @@ describe("DeckEditor — the pane's Printings collapsible (W6, D5)", () => {
     // is the card as the editor holds it.
     fireEvent.change(input, { target: { value: "arcane" } });
     await settle();
-    fireEvent.click(screen.getByRole("option", { name: /Arcane Signet/ }));
+    fireEvent.click(screen.getByRole("row", { name: /Arcane Signet/ }));
     await act(async () => {});
     expect(flip()).toBeNull();
     fireEvent.click(within(tools()).getByRole("button", { name: /^Printings/ }));
@@ -5113,7 +5122,9 @@ describe("DeckEditor — the Card tab's Alternatives (Y7a, WAVE4 D8)", () => {
     const input = screen.getByRole("combobox", { name: "Card search" });
     fireEvent.change(input, { target: { value: "sol" } });
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Add Sol Ring to Deck" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: `Add Sol Ring · ${sol.externalKey} to Deck` }),
+    );
     await act(async () => {});
     // The add shows the card in the pane — in the deck, and still no section.
     expect(within(section("Deck list")).getByText("Sol Ring")).toBeTruthy();
@@ -5342,7 +5353,7 @@ describe("DeckEditor — swap in place (Y7b, WAVE4 D8)", () => {
     const input = await searchFor("sig");
     expect(screen.getByText(/swap in/).closest("[data-slot=search-hints]")).toBeTruthy();
     // The commander's add stays an add.
-    expect(screen.getByRole("button", { name: "Add Arcane Signet as Commander" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add Arcane Signet as Commander" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Swap in Arcane Signet…" }));
     const sheetEl = await pollFor(() =>
       screen.queryByRole("dialog", { name: "Swap in Arcane Signet" }),
@@ -5492,7 +5503,9 @@ describe("DeckEditor — swap in place (Y7b, WAVE4 D8)", () => {
     await pollFor(() => (deckList() ? within(deckList()).queryByText("Usopp") : null));
     expect(within(deckList()).queryByRole("button", { name: /^Swap/ })).toBeNull();
     await searchFor("sol");
-    expect(screen.getByRole("button", { name: "Add Sol Ring to Deck" }).textContent).toBe("Add");
+    expect(
+      screen.getByRole("button", { name: `Add Sol Ring · ${sol.externalKey} to Deck` }).textContent,
+    ).toBe("Add");
     expect(screen.queryByRole("button", { name: /Swap in/ })).toBeNull();
   });
 });
@@ -6809,6 +6822,42 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
     expect(puts()).toBe(0);
   });
 
+  it("moves focus to the next Maybe action and back to a restored name after Undo", async () => {
+    state = { wastes: 3, maybe: [sol, signet] };
+    stubViewport(1440);
+    render(<DeckEditor deckId="deck-1" />);
+    await loaded();
+    const section = await openMaybe();
+    const move = within(section).getByRole("button", { name: "Move Arcane Signet to the deck" });
+    move.focus();
+    fireEvent.click(move);
+    expect(document.activeElement).toBe(
+      within(section).getByRole("button", { name: "Move Sol Ring to the deck" }),
+    );
+    const undo = within(await toastOf("Moved Arcane Signet to the deck")).getByRole("button", {
+      name: "Undo",
+    });
+    undo.focus();
+    fireEvent.click(undo);
+    expect(document.activeElement).toBe(
+      within(section).getByRole("button", { name: "Arcane Signet" }),
+    );
+  });
+  it("uses a surviving name on removal and never redirects a typist", async () => {
+    stubViewport(1440);
+    render(<DeckEditor deckId="deck-1" />);
+    await loaded();
+    const remove = screen.getByRole("button", { name: "Remove Mana Vault" });
+    remove.focus();
+    fireEvent.click(remove);
+    expect(document.activeElement?.getAttribute("data-deck-card")).toBe(wastes.id);
+    const box = screen.getByRole("combobox", { name: "Card search" });
+    box.focus();
+    fireEvent.click(
+      within(await toastOf("Removed Mana Vault")).getByRole("button", { name: "Undo" }),
+    );
+    expect(document.activeElement).toBe(box);
+  });
   it("protects the saved Swamp after Move, +, Undo", async () => {
     const swamp = {
       ...sol,
@@ -6962,7 +7011,7 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
     fireEvent.change(input, { target: { value: "sol" } });
     await settle();
     // The row says the card is parked; the deck's ×N reads the deck alone.
-    const option = screen.getByRole("option", { name: /Sol Ring/ });
+    const option = screen.getByRole("row", { name: /Sol Ring/ });
     expect(within(option).getByText("In Maybe")).toBeTruthy();
     expect(within(option).queryByText(/×\d/)).toBeNull();
     fireEvent.click(within(option).getByRole("button", { name: "Add Sol Ring to Main deck" }));
@@ -7000,12 +7049,11 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
     await settle();
     const actionsOf = (name: RegExp) =>
       [
-        ...screen.getByRole("option", { name }).querySelector("[data-slot=search-actions]")!
-          .children,
+        ...screen.getByRole("row", { name }).querySelector("[data-slot=search-actions]")!.children,
       ].map((b) => b.textContent);
     // Mana Vault is in the deck: its row says ×1 and parks nothing.
-    expect(actionsOf(/Mana Vault/)).toEqual(["Swap in…", "Commander"]);
-    expect(actionsOf(/Sol Ring/)).toEqual(["Swap in…", "Maybe", "Commander"]);
+    expect(actionsOf(/Mana Vault/)).toEqual(["Swap in…"]);
+    expect(actionsOf(/Sol Ring/)).toEqual(["Swap in…", "Maybe"]);
     fireEvent.click(screen.getByRole("button", { name: "Add Sol Ring to Maybe" }));
     await toastOf("Added 2× Sol Ring to Maybe");
     expect(deckSize()).toBe("100 / 100 cards");
@@ -7024,9 +7072,9 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
     fireEvent.change(input, { target: { value: "sol" } });
     await settle();
     expect(
-      within(screen.getByRole("option", { name: /Sol Ring/ })).getByText("In Maybe"),
+      within(screen.getByRole("row", { name: /Sol Ring/ })).getByText("In Maybe"),
     ).toBeTruthy();
-    expect(actionsOf(/Sol Ring/)).toEqual(["Swap in…", "Commander"]);
+    expect(actionsOf(/Sol Ring/)).toEqual(["Swap in…"]);
   });
 
   it("a format with no Maybe list (One Piece) offers no Maybe on its search rows; a Magic draft does", async () => {
@@ -7038,8 +7086,10 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
       target: { value: "sol" },
     });
     await settle();
-    expect(screen.getAllByRole("option")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Add Sol Ring to Deck" })).toBeTruthy();
+    expect(screen.getAllByRole("row")).toHaveLength(2);
+    expect(
+      screen.getByRole("button", { name: `Add Sol Ring · ${sol.externalKey} to Deck` }),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /to Maybe$/ })).toBeNull();
     unmount();
     render(<DeckEditor deckId={null} draftGame="mtg" draftFormat="commander" />);
@@ -7141,7 +7191,7 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
       target: { value: "sol" },
     });
     await settle();
-    fireEvent.click(screen.getByRole("option", { name: /Sol Ring/ }));
+    fireEvent.click(screen.getByRole("row", { name: /Sol Ring/ }));
     await act(async () => {});
     const sheet = screen.getByRole("dialog", { name: "Sol Ring" });
     const actions = () =>

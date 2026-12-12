@@ -273,6 +273,7 @@ import {
   removeCard,
   replaceLeader,
   captureUndo,
+  cardLabel,
   setPrinting,
   setQty,
   setTags,
@@ -520,6 +521,7 @@ export function DeckEditor({
   // the panels re-render when draft mode's first save mints the row.
   const [rightTab, setRightTab] = useState<RightTab>("card");
   const [liveDeckId, setLiveDeckId] = useState<string | null>(initialDeckId);
+  const shortcutSelection = useRef<[number, number] | null>(null);
   const searchRef = useRef<SearchPaneHandle>(null);
   // The dialogs and their focus return (use-editor-dialogs.ts): which one is
   // open, what it was opened with, who opened it, and where focus goes when
@@ -1058,11 +1060,34 @@ export function DeckEditor({
   const format = load.state === "ready" ? load.format : null;
   const adapter = load.state === "ready" ? load.adapter : null;
 
+  const returnAfterUndo = useRef<{
+    source: Element;
+    row?: EditorEntry;
+    origin: Element | null;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const pending = returnAfterUndo.current;
+    returnAfterUndo.current = null;
+    if (
+      !pending ||
+      (document.activeElement !== pending.source && document.activeElement !== document.body)
+    )
+      return;
+    const row = Array.from(document.querySelectorAll<HTMLElement>("[data-deck-card]")).find(
+      (el) => el.dataset.deckCard === pending.row?.cardId && el.dataset.zone === pending.row?.zone,
+    );
+    const origin = pending.origin;
+    const target = row ?? (origin instanceof HTMLElement && origin.isConnected ? origin : null);
+    target?.focus();
+    if (!target || document.activeElement !== target) searchRef.current?.focus();
+  }, [entries]);
+
   // Capture after the edit, while entriesRef already contains its result.
   // All entry points (including the swap receipt) share a single-use inverse.
   const undoFor = useCallback(
     (before: EditorEntry[], label: string, restored?: () => void) => {
       const inverse = captureUndo(before, entriesRef.current);
+      const origin = document.activeElement;
       let used = false;
       const undo = () => {
         if (!format || used) return false;
@@ -1070,7 +1095,9 @@ export function DeckEditor({
         const changed = inverse.conflict(current);
         if (changed) {
           toast.add({
-            title: (cards.get(changed)?.name ?? label) + " changed again. Kept your latest edit.",
+            title:
+              (cards.has(changed) ? cardLabel(adapter, cards.get(changed)!) : label) +
+              " changed again. Kept your latest edit.",
             type: "error",
             timeout: TOAST_MS,
           });
@@ -1082,12 +1109,15 @@ export function DeckEditor({
           return false;
         }
         used = true;
+        const source = document.activeElement;
+        if (source?.closest('[data-slot="toast-action"],[data-undo-swap]'))
+          returnAfterUndo.current = { source, row: inverse.restoredRow, origin };
         restored?.();
         return true;
       };
       return Object.assign(undo, { conflict: inverse.conflict });
     },
-    [format, cards, applyEdit],
+    [format, cards, applyEdit, adapter],
   );
 
   // The editor's global keys (R3, C5): ONE listener, off while any dialog is
@@ -1222,9 +1252,10 @@ export function DeckEditor({
         if (error) return error;
         const previousId = result.replaced;
         if (previousId) {
-          const previousName = cards.get(previousId)?.name ?? `the previous ${zone.label}`;
+          const old = cards.get(previousId);
+          const previousName = old ? cardLabel(adapter, old) : `the previous ${zone.label}`;
           notify(
-            `Replaced ${previousName} with ${card.name}`,
+            `Replaced ${previousName} with ${cardLabel(adapter, card)}`,
             undoFor(before, card.name),
             leftNote,
           );
@@ -1238,9 +1269,12 @@ export function DeckEditor({
       const error = applyEdit(addCard(from, format, zoneId, card.id, qty));
       if (error) return error;
       if (zone.isLeaderZone && tier === "phone") setActivePane("deck");
+      const limit = zone.isLeaderZone ? null : adapter.display.receiptLimit?.(card);
+      const total = entriesRef.current.find((e) => e.cardId === card.id && e.zone === zoneId)?.qty;
+      const copies = limit ? " · " + total + "/" + limit : "";
       const where = zone.isLeaderZone ? ` as ${adapter.display.leaderNoun}` : "";
       notify(
-        `Added ${qty > 1 ? `${qty}× ` : ""}${card.name}${where}`,
+        `Added ${qty > 1 ? `${qty}× ` : ""}${cardLabel(adapter, card)}${where}${copies}`,
         undoFor(before, card.name),
         leftNote,
       );
@@ -1463,14 +1497,15 @@ export function DeckEditor({
       if (index < 0) return;
       const removed = before[index];
       applyEdit({ entries: removeCard(before, zoneId, cardId) });
-      const name = cards.get(cardId)?.name ?? "the card";
+      const removedCard = cards.get(cardId);
+      const name = removedCard ? cardLabel(adapter, removedCard) : "the card";
       const title =
         maybeZoneOf(format)?.id === zoneId
           ? MAYBE_COPY.removed(name, removed.qty)
           : `Removed ${removed.qty > 1 ? `${removed.qty}× ` : ""}${name}`;
       notify(title, undoFor(before, name));
     },
-    [format, cards, applyEdit, notify, undoFor],
+    [format, cards, applyEdit, notify, undoFor, adapter],
   );
 
   // "Keep this deck" (Y2a): a seeded draft's explicit acceptance is a real
@@ -2365,6 +2400,9 @@ export function DeckEditor({
 
   const mainZone = load.format.zones.find((z) => !z.isLeaderZone);
   const leaderZone = load.format.zones.find((z) => z.isLeaderZone);
+  const leaders = entries
+    .filter((e) => e.zone === leaderZone?.id)
+    .flatMap((e) => cards.get(e.cardId) ?? []);
   const tabbed = Boolean(load.adapter.recommend || load.adapter.capabilities.combos);
   // Y7b: at the maximum, every single-card add is "Swap in…".
   const deckFull = swapInOn && atMax(entries);
@@ -2404,6 +2442,21 @@ export function DeckEditor({
   const sheetMaybe =
     preview && !sheetEntry && maybeZone
       ? entries.find((e) => e.cardId === preview.id && e.zone === maybeZone.id)
+      : undefined;
+  const override =
+    preview &&
+    leaderZone &&
+    !load.adapter.display.offersLeader(preview, leaders) &&
+    !leaders.some((c) => c.id === preview.id)
+      ? () => {
+          const error = handleAdd(preview, leaderZone.id, 1);
+          if (error) toast.add({ title: error, type: "error", timeout: TOAST_MS });
+          else {
+            searchRef.current?.reset();
+            setSheetOpen(false);
+            setToolsOpen(false);
+          }
+        }
       : undefined;
   const sheetActions: SheetActions = {};
   if (preview) {
@@ -2533,6 +2586,7 @@ export function DeckEditor({
           </div>
           <TabsContent value="card" keepMounted>
             <CardDetailPane
+              onOverride={override}
               adapter={load.adapter}
               card={preview}
               tagging={tagging}
@@ -2629,6 +2683,7 @@ export function DeckEditor({
             <h2 className="text-sm font-medium">Card</h2>
           </div>
           <CardDetailPane
+            onOverride={override}
             adapter={load.adapter}
             card={preview}
             tagging={tagging}
@@ -2948,7 +3003,20 @@ export function DeckEditor({
               mainZoneLabel={mainZone?.label ?? "the deck"}
               leaderNoun={leaderZone ? load.adapter.display.leaderNoun : undefined}
               maybe={maybeZone !== undefined}
-              onClose={() => setDialog(null)}
+              finalFocus={sheetFinalFocus}
+              onClose={() =>
+                closeDialogTo(
+                  !shortcutSelection.current
+                    ? null
+                    : () => {
+                        const box = searchRef.current?.element() as HTMLInputElement | null;
+                        if (box && shortcutSelection.current)
+                          box.setSelectionRange(...shortcutSelection.current);
+                        shortcutSelection.current = null;
+                        return box;
+                      },
+                )
+              }
             />
           )}
         </ModalFinalFocus.Provider>
@@ -2956,12 +3024,21 @@ export function DeckEditor({
       search={
         <SearchPane
           ref={searchRef}
+          leaders={leaders}
+          count={deckSizeCount(entries, load.format)}
+          maybeCount={entries.reduce((n, e) => (e.zone === maybeZone?.id ? n + e.qty : n), 0)}
+          onShortcuts={() => {
+            const box = searchRef.current?.element() as HTMLInputElement | null;
+            if (box) shortcutSelection.current = [box.selectionStart ?? 0, box.selectionEnd ?? 0];
+            openShortcuts();
+          }}
           adapter={load.adapter}
           format={load.format}
           inDeckQty={inDeckQty}
           inMaybe={inMaybe}
           onAdd={handleAdd}
           onMaybe={maybeZoneOf(load.format) ? handleMaybeAdd : undefined}
+          onInvalidate={(card) => setPreview((prev) => (prev?.id === card.id ? null : prev))}
           onPreview={showCard}
           onInspect={inspectCard}
           swapIn={deckFull}
@@ -3029,6 +3106,7 @@ export function DeckEditor({
       tools={toolsContent}
       sheet={({ point, close }) => (
         <CardDetailPane
+          onOverride={override}
           adapter={load.adapter}
           card={preview}
           tagging={tagging}

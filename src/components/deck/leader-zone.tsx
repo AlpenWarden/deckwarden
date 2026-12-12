@@ -66,7 +66,7 @@ import { EmptyState } from "@/components/empty-state";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMac } from "@/components/use-is-mac";
-import type { EditorCard, EditorEntry } from "@/lib/decks/editor-state";
+import { cardLabel, type EditorCard, type EditorEntry } from "@/lib/decks/editor-state";
 import { leaderFacts } from "@/lib/decks/leader-caption";
 import type { ViewItem } from "@/lib/decks/view-model";
 import type { GameAdapter, ZoneDef } from "@/lib/games/types";
@@ -205,7 +205,9 @@ export function LeaderZone({
                   ref={tilt}
                   type="button"
                   onClick={() => onPreview(card)}
-                  aria-label={`Show ${card.name}`}
+                  data-zone={entry.zone}
+                  data-deck-card={card.id}
+                  aria-label={`Show ${cardLabel(adapter, card)}`}
                   aria-describedby={levelId}
                   className={cn(
                     "focus-visible:ring-ring/50 block w-full rounded-[4.75%/3.5%] outline-none focus-visible:ring-3",
@@ -242,7 +244,7 @@ export function LeaderZone({
                       variant="ghost"
                       size="icon-xs"
                       className="pointer-coarse:size-11"
-                      aria-label={`Remove ${card.name}`}
+                      aria-label={`Remove ${cardLabel(adapter, card)}`}
                       onClick={() => onRemove(entry.zone, entry.cardId)}
                     >
                       <XIcon />

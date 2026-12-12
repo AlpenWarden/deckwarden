@@ -189,6 +189,7 @@ const FOOTER_LINK_CLASS =
   "hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-center";
 
 export function CardDetailPane({
+  onOverride,
   adapter,
   card,
   tagging = null,
@@ -204,6 +205,7 @@ export function CardDetailPane({
   swap?: SwapEditing | null;
   /** U4b: lay the pane out as the phone card sheet's body. */
   sheet?: CardSheet | null;
+  onOverride?: () => void;
 }) {
   // Printings sub-state (W6) lives on the pane, not a keyed child: the rows
   // cache must survive card switches (one fetch per card per pane session),
@@ -468,6 +470,17 @@ export function CardDetailPane({
     </Button>
   );
 
+  const override = onOverride && (
+    <details className="mt-2 text-xs">
+      <summary className="cursor-pointer py-2 underline pointer-coarse:min-h-11">
+        Use as {adapter.display.leaderNoun} anyway…
+      </summary>
+      <p>This choice may break the format or pairing rules. Check validation after adding it.</p>
+      <Button size="sm" variant="outline" onClick={onOverride}>
+        Use as {adapter.display.leaderNoun}
+      </Button>
+    </details>
+  );
   if (sheet) {
     const { point, close, actions } = sheet;
     return (
@@ -555,6 +568,7 @@ export function CardDetailPane({
               {flipControl}
             </div>
           )}
+          {point !== "peek" && override}
           {point === "full" && details}
         </div>
       </>
@@ -583,6 +597,7 @@ export function CardDetailPane({
         {adapter.display.subtitle(card)}
         {statLine ? ` · ${statLine}` : ""}
       </p>
+      {override}
       {details}
     </div>
   );

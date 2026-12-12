@@ -14,7 +14,7 @@ import { mtgImportLeaderGuess } from "./import-guess";
 import { mtgRecommend } from "./recommend";
 import { mtgTokenCaption, mtgTokenLinks, mtgTokenQuery } from "./tokens";
 import { MTG_TYPE_ORDER } from "./type-order";
-import { validateMtg } from "./validate";
+import { validateMtg, isEligibleCommander, isLegalPair } from "./validate";
 
 type MtgCard = CardData<MtgAttrs>;
 
@@ -182,7 +182,19 @@ export const mtgAdapter: GameAdapter<MtgAttrs> = {
       placeholder: "Name, P/T or colors: Elemental 4/4 blue red",
       narrowHint: "Add P/T or colors to narrow it, like 4/4 blue red.",
     },
-    searchPlaceholder: "Add cards: try “4 Sol Ring”",
+    offersLeader: (card, current) =>
+      isEligibleCommander(card) &&
+      (!current.length ||
+        (current.length === 1 && current[0].id !== card.id && isLegalPair(current[0], card))),
+    startHint: "Start with a legend or bring your list.",
+    searchPlaceholder: "Try “Sol Ring”",
+    searchExample(leaders) {
+      const mask = leaders.reduce((mask, card) => mask | card.ciMask, 0);
+      const basic = ["Plains", "Island", "Swamp", "Mountain", "Forest"].find(
+        (_, i) => mask & (1 << i),
+      );
+      return basic ? "Try “4 " + basic + "”" : "Try “Sol Ring”";
+    },
     importPlaceholder:
       "1 Sol Ring\n1 Arcane Signet (AFC) 95\n…paste from Moxfield, Arena, Archidekt, anywhere.",
   },

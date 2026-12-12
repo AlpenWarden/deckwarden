@@ -134,7 +134,7 @@
  */
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { AnalyticsPanel } from "@/components/deck/analytics-blocks";
 import { CompletionRing } from "@/components/deck/completion-ring";
@@ -393,6 +393,41 @@ export function DeckListPane({
     }
     setError(onSetQty(zoneId, cardId, qty) ?? null);
   };
+  // Capture the visible order before the edit. Reordering by group or cost
+  // can otherwise put a different (and possibly destructive) control here.
+  const pane = useRef<HTMLDivElement>(null);
+  const handoff = useRef<{ source: HTMLElement; target?: HTMLElement; maybe: boolean } | null>(
+    null,
+  );
+  const rememberRow = () => {
+    handoff.current = null;
+    const source = document.activeElement;
+    if (!(source instanceof HTMLElement) || !pane.current?.contains(source)) return;
+    const row = source.closest("li");
+    const name = row?.querySelector<HTMLElement>("[data-deck-card]");
+    if (!name) return;
+    const maybe = !!row?.closest('[data-slot="maybe-section"]');
+    const moves = source.hasAttribute("data-maybe-move");
+    const names = Array.from(pane.current.querySelectorAll<HTMLElement>("[data-deck-card]")).filter(
+      (el) => el.dataset.zone === name.dataset.zone,
+    );
+    const index = names.indexOf(name);
+    const next = names[index + 1] ?? names[index - 1];
+    const target = moves
+      ? (next?.closest("li")?.querySelector<HTMLElement>("[data-maybe-move]") ?? next)
+      : next;
+    handoff.current = { source, target, maybe };
+  };
+  useLayoutEffect(() => {
+    const last = handoff.current;
+    handoff.current = null;
+    if (!last || last.source.isConnected || document.activeElement !== document.body) return;
+    const fallback =
+      pane.current?.querySelector<HTMLElement>(
+        last.maybe ? '[data-slot="maybe-section"] [aria-expanded]' : "[data-add-cards]",
+      ) ?? pane.current?.querySelector<HTMLElement>("[data-deck-card], [data-add-cards],a");
+    (last.target?.isConnected ? last.target : fallback)?.focus();
+  }, [entries]);
   const listed = rest.length > 0;
   // The empty deck's one primary (design idea 1): the leader zone's Browse
   // link while the zone is empty and offers one, the Autofill door once a
@@ -443,7 +478,7 @@ export function DeckListPane({
   );
 
   return (
-    <div className="p-3">
+    <div ref={pane} onClickCapture={rememberRow} className="p-3" data-deck-list="">
       {/* Summary (R3): count · ring · ownership · the over-limit action. U3a:
           on a phone the row keeps "Add cards"' 44 px before it appears; from
           md the right cluster never wraps — the ownership line truncates.
@@ -646,6 +681,7 @@ export function DeckListPane({
               onAddCards && (
                 <Button
                   key="add"
+                  data-add-cards=""
                   variant={browseLeads || autofillLeads ? "outline" : "default"}
                   size="sm"
                   className="pointer-coarse:min-h-11"

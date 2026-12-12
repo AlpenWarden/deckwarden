@@ -109,8 +109,8 @@ function renderOn(pathname: string, game?: "mtg" | "optcg") {
     </>,
   );
   const form = screen.getByRole("search", { name: "Cards" }) as HTMLFormElement;
-  const input = screen.getByRole("combobox", { name: "Search cards" }) as HTMLInputElement;
-  const searchButton = screen.getByRole("button", { name: "Search cards" });
+  const input = screen.getByRole("combobox", { name: "Search all cards" }) as HTMLInputElement;
+  const searchButton = screen.getByRole("button", { name: "Search all cards" });
   return { ...utils, form, input, searchButton };
 }
 
@@ -155,7 +155,7 @@ function captureSubmits(form: HTMLFormElement) {
 }
 
 describe("HeaderSearch: the form", () => {
-  it("is one search landmark named Cards around one combobox named Search cards: a GET form to /cards with q", () => {
+  it("is one search landmark named Cards around one combobox named Search all cards: a GET form to /cards with q", () => {
     const { form, input } = renderOn("/");
     expect(screen.getAllByRole("search")).toHaveLength(1);
     expect(form.tagName).toBe("FORM");
@@ -164,7 +164,7 @@ describe("HeaderSearch: the form", () => {
     expect(input.form).toBe(form);
     expect(input.name).toBe("q");
     expect(input.type).toBe("search");
-    expect(input.placeholder).toBe("Search cards…");
+    expect(input.placeholder).toBe("Search all cards…");
     // Magic is /cards' own default: no game param until One Piece is the game.
     expect(form.querySelector('input[name="game"]')).toBeNull();
     // NameSuggest's default button: Enter submits though Base UI adds a second text field.
@@ -232,7 +232,7 @@ describe("HeaderSearch: the form", () => {
     ]);
     expect(form.querySelectorAll('button[type="submit"]')).toHaveLength(1);
     expect(form.querySelector('[data-slot="header-search-hint"]')?.textContent).toBe("/");
-    const button = doc.querySelector('button[aria-label="Search cards"]');
+    const button = doc.querySelector('button[aria-label="Search all cards"]');
     expect(button?.getAttribute("aria-expanded")).toBe("false");
     expect(button?.getAttribute("aria-controls")).toBe(form.id);
   });

@@ -10,7 +10,7 @@
  * structure the server would reject is enforced (known zones, zone maximums).
  */
 import { isPlayableZone, maybeZoneOf } from "@/lib/decks/playable";
-import type { CardData, FormatDef } from "@/lib/games/types";
+import type { CardData, FormatDef, GameAdapter } from "@/lib/games/types";
 
 /** Wire shape both /api/cards/search and GET /api/decks/[id] return per card:
  *  full CardData (incl. legality exceptions, P1.4) plus the display image URL.
@@ -29,6 +29,11 @@ export type CardWire = Omit<CardData, "legality"> & {
  *  adapter display/validate/analyze calls need no further shaping. `hasBack`
  *  follows `image`: a chosen printing sets both (deck-editor's setCardImage). */
 export type EditorCard = CardData & { image: string | null; hasBack?: true };
+
+export function cardLabel(adapter: GameAdapter | undefined | null, card: EditorCard) {
+  const id = adapter?.display.idBadge?.(card);
+  return id ? card.name + " · " + id : card.name;
+}
 
 export function toEditorCard(wire: CardWire): EditorCard {
   return { ...wire, legality: wire.legality ?? [] };
@@ -485,6 +490,7 @@ export function captureUndo(before: readonly EditorEntry[], after: readonly Edit
   };
   return {
     conflict,
+    restoredRow: rows[0]?.entry,
     restore(current: EditorEntry[], format: FormatDef): EditResult {
       if (conflict(current)) return { entries: current, error: "Kept your latest edit" };
       const rest = current.filter((e) => !affected(e));

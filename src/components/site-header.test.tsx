@@ -126,16 +126,16 @@ describe("SiteHeader", () => {
     expect(within(group).getByRole("menuitemcheckbox", { name: "Background art" })).toBeTruthy();
   });
 
-  it("HEADER-SEARCH: one card search opens the right-hand cluster: the Cards landmark around the Search cards box, then the phone's Search cards button, then the account slot", () => {
+  it("HEADER-SEARCH: one card search opens the right-hand cluster: the Cards landmark around the Search all cards box, then the phone's Search all cards button, then the account slot", () => {
     render(<SiteHeader />);
     const banner = screen.getByRole("banner");
     expect(within(banner).getAllByRole("search")).toHaveLength(1);
     const search = within(banner).getByRole("search", { name: "Cards" });
     expect(search.getAttribute("action")).toBe("/cards");
     expect(search.getAttribute("method")).toBe("get");
-    const box = within(search).getByRole("combobox", { name: "Search cards" });
+    const box = within(search).getByRole("combobox", { name: "Search all cards" });
     expect(box.getAttribute("name")).toBe("q");
-    const button = within(banner).getByRole("button", { name: "Search cards" });
+    const button = within(banner).getByRole("button", { name: "Search all cards" });
     expect(button.className).toContain("md:hidden");
     const cluster = search.parentElement!;
     expect([...cluster.children].slice(0, 3)).toEqual([
@@ -156,7 +156,7 @@ describe("SiteHeader", () => {
   it("HEADER-SEARCH: the phone's button opens the search row with its box focused in the same tap; Close hands focus back", () => {
     render(<SiteHeader />);
     const banner = screen.getByRole("banner");
-    const button = within(banner).getByRole("button", { name: "Search cards" });
+    const button = within(banner).getByRole("button", { name: "Search all cards" });
     const search = within(banner).getByRole("search", { name: "Cards" });
     fireEvent.click(button);
     expect(document.activeElement).toBe(within(search).getByRole("combobox"));

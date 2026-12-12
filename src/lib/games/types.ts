@@ -1332,6 +1332,12 @@ export interface GameAdapter<A extends Record<string, unknown> = Record<string, 
     typeOrder?: readonly string[];
     /** 'Commander' / 'Leader'. */
     leaderNoun: string;
+    /** A direct role shortcut, never an extra validation gate. */
+    offersLeader(card: CardData<A>, current: readonly CardData<A>[]): boolean;
+    /** Optional count receipt for games with a per-identifier limit. */
+    receiptLimit?(card: CardData<A>): number | null;
+    searchExample?(leaders: readonly CardData<A>[]): string;
+    startHint: string;
     /**
      * The leader index to browse when the leader zone is empty (W4):
      * "/commanders" · "Browse commanders" / "/leaders" · "Browse leaders".
