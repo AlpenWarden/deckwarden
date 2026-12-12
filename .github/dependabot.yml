@@ -7,7 +7,7 @@
 # This file configures VERSION updates only. Dependabot ALERTS and SECURITY
 # updates are repository settings (Settings → Advanced Security → Dependabot),
 # which no file in the repository can turn on — the owner enables them in the
-# GitHub UI; `gh api repos/Bobandis6/deckwarden/vulnerability-alerts` answers
+# GitHub UI; `gh api repos/ByAlpenglow/deckwarden/vulnerability-alerts` answers
 # 204 once they are on (404 on 2026-10-18).
 version: 2
 updates:
