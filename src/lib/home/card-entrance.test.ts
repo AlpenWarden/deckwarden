@@ -53,7 +53,8 @@ describe("serialized pre-paint card gate", () => {
     await Promise.resolve();
     await Promise.resolve();
   };
-  const markup = () => '<div data-slot="hero-fan"><img alt="A"><img alt="B"><img alt="C"></div>';
+  const markup = () =>
+    '<div data-slot="hero-fan"><a href="/cards/a"><img alt="A"></a><a href="/cards/b"><img alt="B"></a><a href="/cards/c"><img alt="C"></a></div>';
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -143,6 +144,9 @@ describe("serialized pre-paint card gate", () => {
     await flush();
     expect(state()).toBe("playing");
     expect(animate).toHaveBeenCalledTimes(6);
+    for (const link of document.querySelectorAll("a")) {
+      expect(animate.mock.contexts.filter((el) => el === link)).toHaveLength(2);
+    }
     animations.forEach((animation) => animation.resolve());
     await flush();
     expect(state()).toBeNull();
@@ -269,11 +273,29 @@ describe("serialized pre-paint card gate", () => {
     document.body.innerHTML = "";
     run();
     expect(state()).toBe("pending");
-    document.body.innerHTML = markup();
+    document.body.innerHTML = markup().replace('<img alt="C">', "");
+    observer([], {} as MutationObserver);
+    expect(state()).toBe("pending");
+    document.querySelector("a:last-child")!.innerHTML = '<img alt="C">';
     observer([], {} as MutationObserver);
     resolveDecode();
     await flush();
     expect(state()).toBe("playing");
+  });
+
+  it("lets a click on the artwork navigate during the entrance and settles all three links", async () => {
+    run();
+    resolveDecode();
+    await flush();
+    expect(state()).toBe("playing");
+    const img = document.querySelector("img")!;
+    img.addEventListener("click", (event) => {
+      expect(event.defaultPrevented).toBe(false);
+      event.preventDefault(); // jsdom has no navigation.
+    });
+    img.click();
+    expect(state()).toBeNull();
+    expect(animations.every((animation) => animation.cancel.mock.calls.length === 1)).toBe(true);
   });
 
   it("image failure releases the trio statically", async () => {

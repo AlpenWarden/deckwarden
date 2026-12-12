@@ -106,7 +106,7 @@ function onUtcDay(day: string) {
 
 const DAY = "2026-10-17";
 const NEXT_DAY = "2026-10-18";
-/** The fan's `alt`s and the shelf's hub slugs in a rendered home. */
+/** The fan's card names and destinations and the shelf's hub slugs in a rendered home. */
 function fanAndShelf(html: string) {
   const fanStart = html.indexOf('data-slot="hero-fan"');
   const fan = html.slice(fanStart, html.indexOf("</div>", fanStart));
@@ -114,6 +114,7 @@ function fanAndShelf(html: string) {
   const shelf = rest.slice(0, rest.indexOf('aria-label="One Piece Card Game"'));
   return {
     fan: [...fan.matchAll(/<img[^>]*alt="([^"]*)"/g)].map((m) => m[1]),
+    links: [...fan.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
     shelf: [...shelf.matchAll(/href="\/c\/(commander-\d+)"/g)].map((m) => m[1]),
   };
 }
@@ -283,6 +284,9 @@ describe("home (U5, home B)", () => {
     expect(tomorrow.fan).toEqual(magicHome(COMMANDERS, NEXT_DAY).fan.map((c) => c.name));
     for (const day of [today, tomorrow]) {
       expect(day.fan).toHaveLength(3);
+      expect(day.links).toEqual(
+        day.fan.map((name) => `/cards/${COMMANDERS.find((card) => card.name === name)!.id}`),
+      );
       expect(day.shelf).toHaveLength(6);
       const fanSlugs = day.fan.map((name) => name.toLowerCase().replace(" ", "-"));
       expect(day.shelf.some((slug) => fanSlugs.includes(slug))).toBe(false);

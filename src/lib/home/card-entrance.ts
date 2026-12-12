@@ -110,17 +110,18 @@ export function cardEntranceGate(
     const discover = (): void => {
       if (done || fan) return;
       const candidate = document.querySelector('[data-slot="hero-fan"]');
-      // Streaming/parser delivery can expose the parent before its children.
+      // Streaming can expose the last link before its image or named fallback.
       if (!candidate || candidate.children.length < 3) return;
+      const cards = Array.from(candidate.children);
+      const images = cards.map((card) => card.firstElementChild);
+      if (images.includes(null)) return;
       fan = candidate;
       window.clearTimeout(timer);
       timer = window.setTimeout(finish, readyMs);
-      const cards = Array.from(fan.children);
-      if (cards.length !== 3 || cards.some((card) => !(card instanceof HTMLImageElement))) {
+      if (cards.length !== 3 || !images.every((img) => img instanceof HTMLImageElement)) {
         finish();
         return;
       }
-      const images = cards as HTMLImageElement[];
       // decode() includes load, cached images, and decode readiness. Any missing
       // or failed image abandons the whole sequence, never moving empty boxes.
       void Promise.all(images.map((img) => img.decode())).then(() => {
@@ -140,8 +141,8 @@ export function cardEntranceGate(
             finish();
             return;
           }
-          images.forEach((img, index) => {
-            const base = getComputedStyle(img).transform;
+          cards.forEach((card, index) => {
+            const base = getComputedStyle(card).transform;
             const perspective = base === "none" ? "" : base;
             // A shallow quadratic swoop sampled along its distance, with a
             // small early roll that is gone before the final descent. The
@@ -157,13 +158,13 @@ export function cardEntranceGate(
               transform: `translate(${x}%, ${y}%) rotate(${roll}deg) ${perspective}`.trim(),
             }));
             animations.push(
-              img.animate(frames, {
+              card.animate(frames, {
                 duration,
                 delay: index * stagger,
                 easing,
                 fill: "both",
               }),
-              img.animate([{ opacity: 0 }, { opacity: 1 }], {
+              card.animate([{ opacity: 0 }, { opacity: 1 }], {
                 duration: duration / 5,
                 delay: index * stagger,
                 easing: "linear",

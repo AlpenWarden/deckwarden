@@ -2,15 +2,15 @@
  * HeroFan (U5, WAVE5 D6 section 1; upright since FRESH-UI-HOME): three full
  * `normal` cards, all eager and high priority (they paint together; since
  * 5d27146 the stage art behind them is the LCP element, LATER row 249),
- * named by the card, never links, in
+ * linked to their card pages by name in
  * array order — the first card is the day's highest-ranked, which is why
  * `magicHome` lists it first (the daily rotation of 2026-10-17); a card
  * without an image is CardImage's
  * named box; no cards, no fan. The geometry lives in globals.css's
  * `.home-fan` rule, pinned here where a regression would hide: since
  * FRESH-UI-HOME (2026-10-30) a three-column grid whose boxes come from
- * `aspect-ratio` (so nothing shifts when the images land), children rather
- * than `img` (the fallback is a <span>), and since HOME-ATMOSPHERE
+ * `aspect-ratio` (so nothing shifts when the images land), the links holding
+ * the images or their fallbacks, and since HOME-ATMOSPHERE
  * (2026-10-31) the stage. The backdrop is decorative; full cards, reserved
  * image boxes and non-overlapping transforms remain the layout contract.
  */
@@ -47,8 +47,13 @@ describe("HeroFan", () => {
       "Etali, Primal Storm",
       "Ragavan, Nimble Pilferer",
     ]);
-    for (const img of imgs) {
-      expect(img.parentElement).toBe(fan);
+    expect(screen.getAllByRole("link")).toHaveLength(3);
+    for (const [index, img] of imgs.entries()) {
+      const card = FAN[index];
+      const link = screen.getByRole("link", { name: card.name });
+      expect(link.getAttribute("href")).toBe(`/cards/${card.id}`);
+      expect(link.parentElement).toBe(fan);
+      expect(img.parentElement).toBe(link);
       expect(img.getAttribute("src")).toMatch(/^https:\/\/cards\.scryfall\.io\/normal\/front\//);
       expect(img.getAttribute("width")).toBe("488");
       expect(img.getAttribute("height")).toBe("680");
@@ -57,11 +62,10 @@ describe("HeroFan", () => {
       expect(img.className).not.toContain("opacity-0");
       // The card radius; the shadow is the stage's (`.home-fan > *`), not
       // U8's HERO_CARD_SHADOW utility, since HOME-ATMOSPHERE.
-      expect(img.className).toContain("rounded-[4.75%/3.5%]");
+      expect(link.className).toContain("rounded-[4.75%/3.5%]");
+      expect(img.className).toContain("rounded-[inherit]");
       expect(img.className).not.toContain("shadow-");
     }
-    // Pictures, not links: the hero's one job is "Build a deck".
-    expect(container.querySelector("a")).toBeNull();
   });
 
   it("a card with no image keeps its place as CardImage's named box", () => {
@@ -70,9 +74,10 @@ describe("HeroFan", () => {
     );
     const fan = container.querySelector("[data-slot=hero-fan]") as HTMLElement;
     expect(fan.children).toHaveLength(3);
-    expect(fan.children[1].tagName).toBe("SPAN");
-    expect(fan.children[1].textContent).toBe("Printless");
-    expect((fan.children[1] as HTMLElement).style.aspectRatio).toBe("488 / 680");
+    const link = screen.getByRole("link", { name: "Printless" });
+    expect(fan.children[1]).toBe(link);
+    expect(link.getAttribute("href")).toBe("/cards/x");
+    expect(screen.getByText("Printless").style.aspectRatio).toBe("488 / 680");
   });
 
   it("no cards, no fan", () => {
@@ -99,7 +104,7 @@ describe("HeroFan", () => {
     expect(rules).toMatch(
       /\.home-fan \{[^}]*isolation: isolate;[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);[^}]*perspective: /,
     );
-    // Children include the no-image <span>. Reserve the full card ratio;
+    // Links include the no-image <span>. Reserve the full card ratio;
     // visual details of the stage are checked in the browser.
     expect(rules).toMatch(
       /\.home-fan > \* \{\s*width: 100%;\s*height: auto;\s*aspect-ratio: 488 \/ 680;/,

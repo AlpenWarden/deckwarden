@@ -24,17 +24,17 @@
  * All three remain `priority` (eager, fetchpriority high, React's preload,
  * no CardImage fade). The root gate waits for decoded artwork before its
  * one-off entrance; it never changes fetch priority or reserved dimensions.
- * Full cards only, never cropped. Not links: the hero's job is "Build a deck",
- * and the gallery below links the hubs. A card with no image paints
- * CardImage's named box in the same place.
+ * Each link opens the card page for that day's pick. It carries the shadow,
+ * entrance and tilt so the hit area moves with the full card, including
+ * CardImage's named fallback when no image is available.
  *
  * CARD-TILT (2026-11-03): once the entrance has let go of the cards
  * (`afterCardEntrance`), each turns up to 6° toward a fine pointer over the
  * stage, after its resting turn (src/lib/motion/tilt.ts, the `[data-tilt]`
- * rules in globals.css). The stage is the surface the pointer is read on, so
- * a card tipping away never moves its own hit area. A client component for
- * that effect alone: the markup is the server's, unchanged.
+ * rules in globals.css). Tilt reads the pointer relative to the stable stage,
+ * independently of the moving link.
  */
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 
 import { CardImage } from "@/components/cards/card-image";
@@ -61,15 +61,20 @@ export function HeroFan({ cards }: { cards: FanCard[] }) {
   return (
     <div ref={fan} data-slot="hero-fan" className="home-fan">
       {cards.map((card) => (
-        <CardImage
+        <Link
           key={card.id}
-          src={card.image}
-          alt={card.name}
-          width={NORMAL.width}
-          height={NORMAL.height}
-          priority
-          className="rounded-[4.75%/3.5%]"
-        />
+          href={`/cards/${card.id}`}
+          className="rounded-[4.75%/3.5%] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-solid focus-visible:outline-ring motion-safe:transition-[transform,box-shadow]"
+        >
+          <CardImage
+            src={card.image}
+            alt={card.name}
+            width={NORMAL.width}
+            height={NORMAL.height}
+            priority
+            className="size-full rounded-[inherit]"
+          />
+        </Link>
       ))}
     </div>
   );
