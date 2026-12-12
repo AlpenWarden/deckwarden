@@ -86,7 +86,7 @@ export function SiteFooter() {
             </li>
             <li>
               <a
-                href="https://github.com/AlpenWarden/deckwarden"
+                href="https://github.com/ByAlpenglow/deckwarden"
                 className={LINK_CLASS}
                 rel="noreferrer"
                 target="_blank"

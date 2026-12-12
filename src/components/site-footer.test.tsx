@@ -61,7 +61,7 @@ describe("SiteFooter", () => {
       ["Legal", "/legal"],
       ["Privacy", "/privacy"],
       ["Contact", "mailto:contact@deckwarden.gg"],
-      ["GitHub", "https://github.com/AlpenWarden/deckwarden"],
+      ["GitHub", "https://github.com/ByAlpenglow/deckwarden"],
     ]);
     const github = within(about).getByRole("link", { name: "GitHub" });
     expect(github.getAttribute("rel")).toBe("noreferrer");
