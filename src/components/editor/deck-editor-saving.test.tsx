@@ -965,3 +965,33 @@ describe("DeckEditor — one table of saved fields, two deliveries (the reviewed
     expect(saveStatus()).toBe("saved");
   });
 });
+
+it("Share remains qualified through the second queued save, failure and retry", async () => {
+  const first = deferred<Answer>();
+  const second = deferred<Answer>();
+  putAnswers = [first.promise, second.promise, answer(200)];
+  await editedDeck();
+  await settle(1100);
+  fireEvent.click(
+    within(section("Deck list")).getByRole("button", { name: "One more Arcane Signet" }),
+  );
+  await settle(1100);
+  fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Share deck" }));
+  expect(dialog.queryByRole("button", { name: "Copy link" })).toBeNull();
+  await act(async () => {
+    first.resolve(answer(200));
+  });
+  expect(dialog.getByRole("button", { name: "Copy link to last saved list" })).toBeTruthy();
+  await act(async () => {
+    second.resolve(answer(503));
+  });
+  const retry = dialog.getByRole("button", { name: "Retry save" });
+  retry.focus();
+  await act(async () => {
+    fireEvent.click(retry);
+  });
+  expect(document.activeElement).toBe(dialog.getByRole("button", { name: "Copy link" }));
+  expect(lastPut()).toEqual({ [sol.id]: 2, [signet.id]: 2 });
+  expect(count(PUT)).toBe(3);
+});

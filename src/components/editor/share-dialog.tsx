@@ -25,7 +25,7 @@
  * commander, whose sheet can't open). The words describe the image the link
  * draws today, never one a chat app already fetched and keeps.
  */
-import { useId, useRef, useState, type ComponentProps } from "react";
+import { useLayoutEffect, useId, useRef, useState, type ComponentProps } from "react";
 
 import { CopyStatus, useCopyToClipboard } from "@/components/copy-status";
 import { Button } from "@/components/ui/button";
@@ -64,7 +64,10 @@ export interface ShareBracket {
   onDeclare: () => void;
 }
 
+import type { SaveStatus } from "./use-autosave";
 interface ShareDialogProps {
+  saveStatus?: SaveStatus;
+  onSave?: () => Promise<boolean>;
   publicId: string;
   visibility: DeckVisibility;
   /** An account deck (owned through the session, no claim token here): private means "only you". */
@@ -81,6 +84,8 @@ interface ShareDialogProps {
 }
 
 export function ShareDialog({
+  saveStatus = "saved",
+  onSave,
   publicId,
   visibility,
   accountDeck,
@@ -93,6 +98,12 @@ export function ShareDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const copy = useCopyToClipboard();
+  const saveLine = useRef<HTMLDivElement>(null);
+  const copyButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (document.activeElement === saveLine.current && saveStatus === "saved")
+      copyButton.current?.focus();
+  }, [saveStatus]);
   const bracketId = useId();
   const bracketAction = useRef<HTMLButtonElement>(null);
   // The image's words: a target the game has is drawn as its declared label; anything else, nothing.
@@ -154,16 +165,46 @@ export function ShareDialog({
         </p>
       )}
 
-      <div className="flex items-center gap-2">
+      <div ref={saveLine} tabIndex={-1} aria-live="polite" className="text-sm empty:sr-only">
+        {saveStatus !== "saved" && (
+          <>
+            <p className={saveStatus === "error" ? "text-destructive" : "text-muted-foreground"}>
+              {saveStatus === "error"
+                ? "Your latest change hasn’t saved."
+                : "Your latest change is still pending."}{" "}
+              {visibility === "private"
+                ? "The link still points to the last saved list."
+                : "People with this link will see the last saved list."}
+            </p>
+            {saveStatus === "saving" ? (
+              <span>Saving…</span>
+            ) : (
+              <Button
+                className="mt-2"
+                size="sm"
+                variant="outline"
+                onClick={(e) => {
+                  if (document.activeElement === e.currentTarget)
+                    e.currentTarget.parentElement?.focus();
+                  void onSave?.();
+                }}
+              >
+                {saveStatus === "error" ? "Retry save" : "Save now"}
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
         <Input
           readOnly
           value={shareUrl}
           aria-label="Share link"
           onFocus={(e) => e.currentTarget.select()}
-          className="min-w-0 flex-1 font-mono"
+          className="min-w-0 flex-1 basis-40 font-mono"
         />
-        <Button size="sm" onClick={() => copy.copy(shareUrl)}>
-          Copy link
+        <Button ref={copyButton} size="sm" onClick={() => copy.copy(shareUrl)}>
+          {saveStatus === "saved" ? "Copy link" : "Copy link to last saved list"}
         </Button>
       </div>
       <CopyStatus

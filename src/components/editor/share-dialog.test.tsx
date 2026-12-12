@@ -196,3 +196,26 @@ describe("ShareDialog — the link preview's bracket line (DECK-PREVIEW-BRACKET)
     expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
   });
 });
+it.each(["dirty", "saving", "error"] as const)(
+  "qualifies direct copy while %s and keeps privacy independent",
+  async (saveStatus) => {
+    const settle = vi.fn(async () => true);
+    const { onSetVisibility } = renderDialog({ saveStatus, onSave: settle });
+    expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull();
+    writeText.mockResolvedValueOnce();
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Copy link to last saved list" })),
+    );
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("/d/uwvrnv2pv4t6"));
+    await act(async () => fireEvent.click(screen.getByRole("radio", { name: /^Private/ })));
+    expect(onSetVisibility).toHaveBeenCalledWith("private");
+    if (saveStatus !== "saving") {
+      await act(async () =>
+        fireEvent.click(
+          screen.getByRole("button", { name: saveStatus === "error" ? "Retry save" : "Save now" }),
+        ),
+      );
+      expect(settle).toHaveBeenCalledTimes(1);
+    }
+  },
+);

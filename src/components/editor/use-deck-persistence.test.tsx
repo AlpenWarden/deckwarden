@@ -172,3 +172,38 @@ describe("ensureDeck and the address bar (LATER row 573)", () => {
     expect(calls.slice(1).map(([url]) => url)).toContain(`/api/decks/${DECK_ID}`);
   });
 });
+it("warns on a meaningful first edit, waits through create and releases after the save", async () => {
+  const { fetchMock, answerCreate } = heldCreate();
+  vi.stubGlobal("fetch", fetchMock);
+  const { result } = mountDraft();
+  const warned = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  expect(warned()).toBe(false);
+  act(() => result.current.autosave.markDirty());
+  expect(warned()).toBe(true);
+  const link = document.createElement("a");
+  link.href = "/commanders";
+  document.body.append(link);
+  const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+  await act(async () => {
+    link.dispatchEvent(click);
+  });
+  expect(click.defaultPrevented).toBe(true);
+  expect(warned()).toBe(true);
+  expect(fetchMock.mock.calls.filter(([u]) => u === "/api/decks")).toHaveLength(1);
+  link.remove();
+  await act(async () => {
+    answerCreate();
+    await result.current.autosave.whenSettled();
+  });
+  expect(warned()).toBe(false);
+});
+it("does not guard or mint a cleared draft", async () => {
+  refs.metaRef.current.name = "";
+  const { fetchMock } = heldCreate();
+  vi.stubGlobal("fetch", fetchMock);
+  const { result } = mountDraft();
+  act(() => result.current.autosave.markDirty());
+  expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+  await act(async () => result.current.autosave.flush());
+  expect(fetchMock).not.toHaveBeenCalled();
+});

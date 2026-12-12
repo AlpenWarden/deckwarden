@@ -2621,13 +2621,13 @@ describe("DeckEditor — an honest first screen (Y2a)", () => {
     fireEvent.change(input, { target: { value: "sol" } });
     await settle();
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(slot().textContent).toBe("Unsaved…");
+    expect(slot().textContent).toBe("First save pending");
     await settle(1100);
     await act(async () => {});
     expect(posts()).toBe(1);
     expect(saveStatus()).toBe("saved");
     expect(slot().hasAttribute("data-draft")).toBe(false);
-    expect(slot().textContent).toBe("Saved");
+    expect(slot().textContent).toBe("Saved · Guest");
     expect(slot().querySelector("svg")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: /^Deck/ }));
     expect(screen.getByRole("group", { name: "View" })).toBeTruthy();
@@ -2651,7 +2651,7 @@ describe("DeckEditor — an honest first screen (Y2a)", () => {
       <DeckEditor deckId={null} draftGame="mtg" draftFormat="commander" draftFromSlug="tiny" />,
     );
     const keep = await pollFor(() => screen.queryByRole("button", { name: "Keep this deck" }));
-    expect(slot().textContent).toBe("Draft");
+    expect(slot().textContent).toBe("Draft · saves on edit");
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
     expect(progressLine()?.textContent).toBe("96 to go");
     await settle(1500);
@@ -3337,7 +3337,7 @@ describe("DeckEditor — start doors, draft Suggestions, the first approval (Y2b
       await act(async () => {});
       expect(posts()).toBe(0);
       expect(saveStatus()).toBe("saved");
-      expect(slot().textContent).toBe("Draft");
+      expect(slot().textContent).toBe("Draft · saves on edit");
       expect(screen.getByRole("button", { name: "Keep this deck" })).toBeTruthy();
     });
 

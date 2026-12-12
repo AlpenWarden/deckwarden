@@ -67,7 +67,7 @@
  * From `md` nothing here changes.
  */
 import { CheckIcon, EllipsisIcon, PanelRightIcon } from "lucide-react";
-import { type Ref, useEffect, useState } from "react";
+import { type Ref, useRef, useLayoutEffect, useEffect, useState } from "react";
 
 import { CHROME_CLASS } from "@/components/chrome-material";
 import { ForkCreditLine } from "@/components/deck/fork-button";
@@ -130,6 +130,8 @@ export function EditorHeader({
   moreRef,
   onOpenTools,
   draft = false,
+  guest = false,
+  firstPending = false,
   onKeep,
   onMoreOpen,
 }: {
@@ -151,6 +153,8 @@ export function EditorHeader({
   onOpenTools?: () => void;
   /** No server row exists yet (Y2a): the slot says "Draft" until the first change. */
   draft?: boolean;
+  guest?: boolean;
+  firstPending?: boolean;
   /** "Keep this deck" (Y2a) — a seeded draft's explicit save; the button renders only when given. */
   onKeep?: () => void;
   /**
@@ -160,14 +164,34 @@ export function EditorHeader({
    */
   onMoreOpen?: () => void;
 }) {
+  const statusRef = useRef<HTMLSpanElement>(null);
+  const shareRef = useRef<HTMLButtonElement>(null);
+  const keepFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!keepFocus.current) return;
+    if (document.activeElement !== statusRef.current) {
+      keepFocus.current = false;
+      return;
+    }
+    if (saveStatus === "saved" || saveStatus === "error") {
+      keepFocus.current = false;
+      const replacement =
+        saveStatus === "error" ? statusRef.current?.querySelector("button") : shareRef.current;
+      replacement?.focus();
+    }
+  }, [saveStatus]);
+  function holdFocus(button: HTMLElement) {
+    if (document.activeElement !== button) return;
+    keepFocus.current = true;
+    statusRef.current?.focus();
+  }
   return (
     <section
       aria-label="Deck toolbar"
       data-slot="editor-header"
       className={cn(
         "flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b px-3 py-2 lg:h-14 lg:flex-nowrap lg:py-0",
-        // U4a: the phone's fixed rows (the name's, a fork's credit, the status row).
-        "max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:grid-rows-[3.5rem_auto_2.5rem] max-md:gap-y-0 max-md:py-0 max-md:pointer-coarse:grid-rows-[3.5rem_auto_2.75rem]",
+        "max-lg:gap-y-0 max-lg:py-1",
         CHROME_CLASS,
       )}
     >
@@ -186,9 +210,9 @@ export function EditorHeader({
         value={deckName}
         onChange={(e) => onNameChange(e.target.value)}
         aria-label="Deck name"
-        placeholder="Untitled: click to name your deck"
+        placeholder="Untitled"
         maxLength={120}
-        className="focus-visible:ring-ring/50 order-last min-w-[8rem] basis-full rounded-md bg-transparent px-2 py-1 font-semibold outline-none focus-visible:ring-2 max-md:col-start-1 max-md:row-start-1 max-md:w-full max-md:text-ellipsis max-md:pointer-coarse:min-h-11 lg:order-none lg:flex-1 lg:basis-auto"
+        className="focus-visible:ring-ring/50 min-w-[8rem] basis-full rounded-md bg-transparent px-2 py-1 font-semibold text-ellipsis outline-none focus-visible:ring-2 pointer-coarse:min-h-11 lg:flex-1 lg:basis-auto"
       />
       {/* Fork credit (P3.6) rides the name row on mobile and sits inline on
           desktop. U4a: on phones, its own line under the name. On a touch
@@ -199,22 +223,36 @@ export function EditorHeader({
       {forkedFrom && (
         <ForkCreditLine
           credit={forkedFrom}
-          className="order-last basis-full truncate px-2 max-md:col-[1/-1] max-md:row-start-2 max-md:pointer-coarse:has-[a]:leading-11 max-md:pointer-coarse:[&_a]:py-4 lg:order-none lg:max-w-56 lg:basis-auto"
+          className="basis-full truncate px-2 max-md:pointer-coarse:has-[a]:leading-11 max-md:pointer-coarse:[&_a]:py-4 lg:max-w-56 lg:basis-auto"
         />
       )}
-      {/* U4a: on phones the cluster steps aside, its items placed in the rows. */}
-      <div className="ml-auto flex items-center gap-1.5 max-md:contents lg:ml-0">
-        <SaveIndicator status={saveStatus} onRetry={onRetry} draft={draft} />
+      <div className="ml-auto flex flex-wrap items-center gap-x-1.5 max-lg:w-full lg:ml-0">
+        <SaveIndicator
+          status={saveStatus}
+          onRetry={onRetry}
+          draft={draft}
+          guest={guest}
+          seed={!!onKeep}
+          firstPending={firstPending}
+          statusRef={statusRef}
+          holdFocus={holdFocus}
+        />
         <span
           data-slot="primary-slot"
-          className="max-md:col-[1/-1] max-md:row-start-3 max-md:flex max-md:justify-self-end md:inline-flex md:w-[7.5rem] md:shrink-0 md:justify-end"
+          className="ml-auto inline-flex shrink-0 justify-end md:min-w-16 lg:ml-0"
         >
           {onKeep ? (
-            <Button size="sm" onClick={onKeep}>
+            <Button
+              size="sm"
+              onClick={(e) => {
+                holdFocus(e.currentTarget);
+                onKeep();
+              }}
+            >
               Keep this deck
             </Button>
           ) : canShare ? (
-            <Button size="sm" onClick={() => onOpen("share")}>
+            <Button ref={shareRef} size="sm" variant="outline" onClick={() => onOpen("share")}>
               Share
             </Button>
           ) : null}
@@ -237,16 +275,10 @@ export function EditorHeader({
         >
           <DropdownMenuTrigger
             render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="More"
-                ref={moreRef}
-                className="max-md:col-start-2 max-md:row-start-1"
-              />
+              <Button variant="ghost" size="sm" aria-label="More" ref={moreRef} className="px-2" />
             }
           >
-            <EllipsisIcon />
+            More <EllipsisIcon aria-hidden />
           </DropdownMenuTrigger>
           {/* Named "More" after its trigger, like every Base UI menu popup. */}
           <DropdownMenuContent align="end" className="min-w-44">
@@ -277,11 +309,8 @@ export function EditorHeader({
             {canHistory && adapter.journal && (
               <DropdownMenuItem onClick={() => onOpen("games")}>Games…</DropdownMenuItem>
             )}
-            {/* From md only (LATER row 239, the owner's call of 2026-10-23):
-                a phone has no keyboard to use the sheet with. Base UI's arrow
-                keys and typeahead skip a hidden item, so none lands there. */}
-            <DropdownMenuSeparator className="max-md:hidden" />
-            <DropdownMenuItem className="max-md:hidden" onClick={() => onOpen("shortcuts")}>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => onOpen("shortcuts")}>
               Keyboard shortcuts
               <DropdownMenuShortcut>?</DropdownMenuShortcut>
             </DropdownMenuItem>
@@ -325,6 +354,11 @@ export const SAVING_LABEL_AFTER_MS = 300;
  * the newest queued save has answered (use-autosave.ts, finding 2).
  */
 function SaveIndicator({
+  guest,
+  seed,
+  firstPending,
+  statusRef,
+  holdFocus,
   status,
   onRetry,
   draft,
@@ -332,6 +366,11 @@ function SaveIndicator({
   status: SaveStatus;
   onRetry: () => void;
   draft: boolean;
+  guest: boolean;
+  seed: boolean;
+  firstPending: boolean;
+  statusRef: Ref<HTMLSpanElement>;
+  holdFocus: (button: HTMLElement) => void;
 }) {
   const [slowSave, setSlowSave] = useState(false);
   useEffect(() => {
@@ -343,17 +382,22 @@ function SaveIndicator({
     };
   }, [status]);
   const resting = draft && status === "saved";
-  const label = resting
-    ? "Draft"
-    : status === "saving"
-      ? slowSave
-        ? "Saving…"
-        : "Unsaved…"
-      : status === "dirty"
-        ? "Unsaved…"
-        : status === "error"
-          ? "Save failed"
-          : "Saved";
+  const label =
+    firstPending && status !== "error"
+      ? "First save pending"
+      : resting
+        ? seed
+          ? "Draft · saves on edit"
+          : "Draft"
+        : status === "saving"
+          ? slowSave
+            ? "Saving…"
+            : "Unsaved…"
+          : status === "dirty"
+            ? "Unsaved…"
+            : status === "error"
+              ? "Save failed"
+              : "Saved";
   // The outgoing label, kept from the previous render (React's "adjust state
   // when a value changes" pattern); null until the first change.
   const [faces, setFaces] = useState<{ now: string; was: string | null }>({
@@ -366,16 +410,25 @@ function SaveIndicator({
   return (
     <span
       data-slot="save-slot"
+      tabIndex={-1}
+      ref={statusRef}
       data-status={status}
       data-draft={draft || undefined}
       title={resting ? "Saves on your first change" : undefined}
       aria-live="polite"
-      className="inline-flex h-7 w-36 shrink-0 items-center justify-end gap-2 text-sm tabular-nums max-md:col-start-1 max-md:row-start-3 max-md:ml-2 max-md:justify-start"
+      className="inline-flex min-h-7 w-36 shrink-0 items-center justify-end gap-1 text-sm tabular-nums max-lg:justify-start max-[370px]:basis-full pointer-coarse:min-h-11 focus-visible:outline-ring"
     >
       {status === "error" ? (
         <>
           <span className="text-destructive">Save failed</span>
-          <Button variant="destructive" size="xs" onClick={onRetry}>
+          <Button
+            variant="destructive"
+            size="xs"
+            onClick={(e) => {
+              holdFocus(e.currentTarget);
+              onRetry();
+            }}
+          >
             Retry
           </Button>
         </>
@@ -399,6 +452,7 @@ function SaveIndicator({
             />
           )}
           {label}
+          {label === "Saved" && guest && " · Guest"}
         </span>
       )}
     </span>

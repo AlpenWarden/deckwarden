@@ -69,7 +69,7 @@ describe("EditorHeader", () => {
     expect(screen.queryByRole("link", { name: "Back to home" })).toBeNull();
     expect(screen.getByText("Magic: The Gathering · Commander")).toBeTruthy();
     const name = screen.getByRole("textbox", { name: "Deck name" });
-    expect(name.getAttribute("placeholder")).toBe("Untitled: click to name your deck");
+    expect(name.getAttribute("placeholder")).toBe("Untitled");
     expect(name.getAttribute("maxlength")).toBe("120");
     expect(screen.queryByRole("button", { name: "Appearance" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Browse" })).toBeNull();
@@ -258,12 +258,12 @@ describe("EditorHeader", () => {
     // Empty: no button, but the slot (and its reserved width) is there.
     expect(slot()).not.toBeNull();
     expect(slot()!.children).toHaveLength(0);
-    expect(slot()!.className).toContain("md:w-[7.5rem]");
-    expect(slot()!.className).toContain("md:shrink-0");
+    expect(slot()!.className).toContain("md:min-w-16");
+    expect(slot()!.className).toContain("shrink-0");
     // Phones (U4a, the pin moved from U3a's `max-md:contents`): the status
     // row's right end, with no reserved width — nothing beside it moves.
     expect(slot()!.className).not.toContain("max-md:contents");
-    expect(slot()!.className).toContain("max-md:row-start-3 max-md:flex max-md:justify-self-end");
+    expect(slot()!.className).toContain("inline-flex shrink-0 justify-end");
     // The save slot sits first; the primary slot right after it.
     expect(slot()!.previousElementSibling?.getAttribute("data-slot")).toBe("save-slot");
 
@@ -293,16 +293,9 @@ describe("EditorHeader", () => {
       "Buy this deck…",
       "Keyboard shortcuts?",
     ]);
-    // Below md the shortcut sheet and its separator are hidden (LATER row 239,
-    // the owner's call of 2026-10-23): a phone has no keyboard to use it with.
-    const onPhones = (el: HTMLElement) => !el.className.split(/\s+/).includes("max-md:hidden");
     expect(
-      within(menu)
-        .getAllByRole("menuitem")
-        .filter(onPhones)
-        .map((i) => i.textContent),
-    ).toEqual(["Details", "Import", "Autofill…", "Fit my budget…", "Export", "Buy this deck…"]);
-    expect(within(menu).getAllByRole("separator").filter(onPhones)).toEqual([]);
+      within(menu).getByRole("menuitem", { name: /Keyboard shortcuts/ }).className,
+    ).not.toContain("max-md:hidden");
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Details" }));
     expect(onOpen).toHaveBeenCalledWith("details");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -428,47 +421,35 @@ describe("EditorHeader — the materials (U3b, WAVE5 D4)", () => {
 describe("EditorHeader — the phone header (U4a, WAVE5 D5)", () => {
   const classes = (el: Element | null) => el?.getAttribute("class") ?? "";
 
-  it("below md a grid of fixed rows, never a wrap: the name and More (two columns since the mark left, 2026-10-17); a fork's credit; the status row", () => {
-    render(
-      header({
-        draft: true,
-        onKeep: () => {},
-        forkedFrom: { state: "private" },
-      }),
-    );
+  it("keeps DOM order from name through status, Share and More, including tablet touch", () => {
+    render(header({ canShare: true, guest: true }));
     const bar = screen.getByRole("region", { name: "Deck toolbar" });
-    expect(classes(bar)).toContain(
-      "max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:grid-rows-[3.5rem_auto_2.5rem] max-md:gap-y-0 max-md:py-0 max-md:pointer-coarse:grid-rows-[3.5rem_auto_2.75rem]",
-    );
-    expect(classes(bar)).not.toContain("grid-cols-[auto_minmax(0,1fr)_auto]");
-    // Row 1: the name (its floor kept, 44 px on touch, truncating), then More.
-    expect(screen.queryByRole("link", { name: "Deckwarden" })).toBeNull();
-    const name = screen.getByRole("textbox", { name: "Deck name" });
-    expect(classes(name)).toContain(
-      "max-md:col-start-1 max-md:row-start-1 max-md:w-full max-md:text-ellipsis max-md:pointer-coarse:min-h-11",
-    );
-    expect(classes(name)).toContain("min-w-[8rem]");
-    expect(classes(screen.getByRole("button", { name: "More" }))).toContain(
-      "max-md:col-start-2 max-md:row-start-1",
-    );
-    // A fork's credit: its own line under the name, the full width.
-    expect(classes(screen.getByText("Forked from a deck that isn't public"))).toContain(
-      "max-md:col-[1/-1] max-md:row-start-2",
-    );
-    // The status row: the save slot under the name, left-aligned; the primary at the right.
-    const slot = document.querySelector<HTMLElement>("[data-slot=save-slot]")!;
-    expect(classes(slot)).toContain(
-      "max-md:col-start-1 max-md:row-start-3 max-md:ml-2 max-md:justify-start",
-    );
-    const primary = document.querySelector<HTMLElement>("[data-slot=primary-slot]")!;
-    expect(classes(primary)).toContain("max-md:col-[1/-1] max-md:row-start-3");
-    expect(within(primary).getByRole("button", { name: "Keep this deck" })).toBeTruthy();
-    // The cluster steps aside so its items take their rows; the chip steps aside too.
-    expect(classes(slot.parentElement)).toContain("max-md:contents");
-    const chip = screen.getByText("Magic: The Gathering · Commander").closest("[data-slot=badge]");
-    expect(classes(chip)).toContain("max-md:hidden");
+    expect(
+      Array.from(bar.querySelectorAll("input,[data-slot=save-slot],button")).map(
+        (el) => el.getAttribute("aria-label") ?? el.textContent,
+      ),
+    ).toEqual(["Deck name", "Saved · Guest", "Share", "More"]);
+    expect(screen.getByRole("textbox").className).toContain("pointer-coarse:min-h-11");
+    expect(screen.getByRole("button", { name: "More" }).textContent).toContain("More");
   });
-
+  it("hands a focused Keep to status then Share, and respects a move away from Retry", () => {
+    const { rerender } = render(header({ draft: true, onKeep: vi.fn() }));
+    const keep = screen.getByRole("button", { name: "Keep this deck" });
+    keep.focus();
+    fireEvent.click(keep);
+    rerender(header({ saveStatus: "saving", firstPending: true }));
+    expect(document.activeElement?.textContent).toBe("First save pending");
+    rerender(header({ canShare: true }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Share" }));
+    rerender(header({ saveStatus: "error", canShare: true }));
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    const input = screen.getByRole("textbox");
+    input.focus();
+    rerender(header({ canShare: true }));
+    expect(document.activeElement).toBe(input);
+  });
   it("a linked fork credit is a 44 px target on a touch phone: its line grows to 44 px only when it holds the link (LATER row 236)", () => {
     const { unmount } = render(
       header({
@@ -478,7 +459,7 @@ describe("EditorHeader — the phone header (U4a, WAVE5 D5)", () => {
     const link = screen.getByRole("link", { name: "Atraxa superfriends" });
     expect(link.getAttribute("href")).toBe("/d/abc12345");
     const line = link.parentElement!;
-    expect(classes(line)).toContain("max-md:col-[1/-1] max-md:row-start-2");
+    expect(classes(line)).toContain("basis-full truncate");
     // A 44 px line, and the link's padding fills it; the line's clip
     // (truncate) trims the padding to the line's 44 px.
     expect(classes(line)).toContain(
@@ -496,7 +477,7 @@ describe("EditorHeader — the phone header (U4a, WAVE5 D5)", () => {
     const slot = () => document.querySelector<HTMLElement>("[data-slot=save-slot]")!;
     const primary = () => document.querySelector<HTMLElement>("[data-slot=primary-slot]")!;
     const draftClasses = [classes(slot()), classes(primary())];
-    expect(slot().textContent).toBe("Draft");
+    expect(slot().textContent).toBe("Draft · saves on edit");
     rerender(header({ canShare: true, canHistory: true }));
     expect(slot().textContent).toBe("Saved");
     expect(within(primary()).getByRole("button", { name: "Share" })).toBeTruthy();

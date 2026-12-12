@@ -27,7 +27,7 @@
  * the keepalive effect still runs on mount and unmount only: a dependency
  * that changed per render once sent every edit at once (LATER row 161).
  */
-import { useCallback, useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 import type { DeckVisibility } from "@/components/editor/share-dialog";
 import { useAutosave, type Autosave } from "@/components/editor/use-autosave";
@@ -93,6 +93,7 @@ export interface MintedDeck {
 }
 
 export interface DeckPersistence {
+  firstPending: boolean;
   /** The live deck id: the prop for a saved deck, set once a draft's first save creates the row. */
   deckIdRef: RefObject<string | null>;
   autosave: Autosave;
@@ -349,18 +350,16 @@ export function useDeckPersistence({
   ]);
 
   const autosave = useAutosave(save);
-  const { flush, isDirty, whenSettled } = autosave;
+  const { flush, isDirty, whenSettled, markDirty: markUnsaved } = autosave;
 
   // Flush pending edits when the tab goes hidden or closes (pagehide), or
   // the component unmounts on client-side navigation. keepalive lets the
   // request outlive the page; the await-less send is the best a closing tab
   // allows. Hidden is the Page Lifecycle's last reliable event on a phone:
   // an OS that discards a backgrounded tab, or a crash, sends no pagehide
-  // (LATER row 163). A draft whose deck doesn't exist yet has nothing
-  // persisted to protect — leaving inside the first debounce window drops
-  // that sliver of input rather than minting the empty deck this feature
-  // exists to prevent.
-  //
+  // (LATER row 163). Before creation the leave guard below protects the
+  // first real edit. A hard exit cannot guarantee delivery.
+
   // The gate is the body diff alone, and a baseline moves only when its copy
   // is answered OK (row 163): a list the debounced save has in flight goes
   // again (flush cleared the dirty flag first, and a full replace is
@@ -466,6 +465,73 @@ export function useDeckPersistence({
     }
   }, [keepaliveAnswered, whenSettled]);
 
+  // A POST acknowledges ownership, not the list. Keep the warning through
+  // the subsequent fields and any queued edits, until autosave settles.
+  const [established, setEstablished] = useState(initialDeckId !== null);
+  const [meaningful, setMeaningful] = useState(false);
+  const markDirty = useCallback(() => {
+    if (initialDeckId === null) setMeaningful(createChainRef.current !== null || !isBlankDraft());
+    markUnsaved();
+  }, [initialDeckId, isBlankDraft, markUnsaved]);
+  const firstPending = !established && meaningful && autosave.status !== "saved";
+  if (!established && meaningful && autosave.status === "saved") setEstablished(true);
+  const leaving = useRef(false);
+  useEffect(() => {
+    if (!firstPending) return;
+    let replay = false;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (replay) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    const follow = async (event: Event, proceed: () => void) => {
+      if (replay || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (leaving.current) return;
+      leaving.current = true;
+      try {
+        if ((await saveScreenFirst()) && mountedRef.current) {
+          replay = true;
+          proceed();
+        }
+      } finally {
+        replay = false;
+        leaving.current = false;
+      }
+    };
+    const click = (event: MouseEvent) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+        return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (
+        !(link instanceof HTMLAnchorElement) ||
+        link.hasAttribute("download") ||
+        (link.target && link.target !== "_self") ||
+        link.getAttribute("href")?.startsWith("#")
+      )
+        return;
+      const href = link.href;
+      if (!/^https?:/.test(href)) return;
+      void follow(event, () => {
+        if (link.isConnected && link.href === href) link.click();
+      });
+    };
+    const submit = (event: SubmitEvent) => {
+      const form = event.target;
+      if (form instanceof HTMLFormElement && form.matches('[data-slot="header-search"]'))
+        void follow(event, () => form.requestSubmit());
+    };
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("click", click, true);
+    document.addEventListener("submit", submit, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", click, true);
+      document.removeEventListener("submit", submit, true);
+    };
+  }, [firstPending, saveScreenFirst]);
+
   // The game journal's own check since Y9a, as it was at `5af814c`: one
   // flush, then the dirty flag. It does not wait for a save queued while it
   // waits, the hole whenSettled() closes for History; pointing the journal
@@ -484,5 +550,13 @@ export function useDeckPersistence({
     [saveSource],
   );
 
-  return { deckIdRef, autosave, isBlankDraft, acknowledge, saveScreenFirst, flushFirst };
+  return {
+    firstPending,
+    deckIdRef,
+    autosave: { ...autosave, markDirty },
+    isBlankDraft,
+    acknowledge,
+    saveScreenFirst,
+    flushFirst,
+  };
 }

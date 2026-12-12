@@ -604,24 +604,31 @@ export function DeckEditor({
       accountDeck: deck.accountDeck,
     });
   }, []);
-  const { deckIdRef, autosave, isBlankDraft, acknowledge, saveScreenFirst, flushFirst } =
-    useDeckPersistence({
-      initialDeckId,
-      draftGame,
-      draftFormat,
-      working: {
-        entriesRef,
-        metaRef,
-        goalsRef,
-        hiddenRef,
-        preconRef,
-        baselineRef,
-        baselineWaitsRef,
-        formatRef,
-      },
-      onMinted: handleMinted,
-      onBaseline: setBaseline,
-    });
+  const {
+    firstPending,
+    deckIdRef,
+    autosave,
+    isBlankDraft,
+    acknowledge,
+    saveScreenFirst,
+    flushFirst,
+  } = useDeckPersistence({
+    initialDeckId,
+    draftGame,
+    draftFormat,
+    working: {
+      entriesRef,
+      metaRef,
+      goalsRef,
+      hiddenRef,
+      preconRef,
+      baselineRef,
+      baselineWaitsRef,
+      formatRef,
+    },
+    onMinted: handleMinted,
+    onBaseline: setBaseline,
+  });
   const { markDirty, flush } = autosave;
 
   // Hydrate from the server (GET joins card data — no N+1): once on mount for
@@ -2738,6 +2745,8 @@ export function DeckEditor({
             }
             onOpenTools={() => setToolsOpen(true)}
             draft={liveDeckId === null}
+            firstPending={firstPending}
+            guest={share?.accountDeck === false}
             // A draft holding cards it never edited holds a seed's — the
             // URL's, once settled, or the Surprise me door's (Y2b): any
             // edit would have marked it dirty and minted the row.
@@ -2842,6 +2851,8 @@ export function DeckEditor({
           )}
           {dialog === "share" && share && (
             <ShareDialog
+              saveStatus={autosave.status}
+              onSave={saveScreenFirst}
               publicId={share.publicId}
               visibility={share.visibility}
               accountDeck={share.accountDeck}
