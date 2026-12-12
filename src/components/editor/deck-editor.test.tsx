@@ -744,6 +744,7 @@ describe("DeckEditor — a commander add returns the phone to the Deck pane (P2.
     expect(screen.getByRole("tab", { name: "Search" }).getAttribute("aria-selected")).toBe("false");
     expect(screen.getByRole("tab", { name: /^Deck/ }).textContent).toBe("Deck · 1");
     expect(screen.getByText("Added Sol Ring as Commander")).toBeTruthy();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Show Sol Ring");
     expect(sheetPopup()).toBeNull();
     await settle(1100);
     await act(async () => {});
@@ -6829,7 +6830,7 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
     expect(document.activeElement).toBe(
       within(section).getByRole("button", { name: "Move Sol Ring to the deck" }),
     );
-    const undo = within(await toastOf("Moved Arcane Signet to the deck")).getByRole("button", {
+    const undo = within(await toastOf("Arcane Signet moved to deck")).getByRole("button", {
       name: "Undo",
     });
     undo.focus();
@@ -6867,7 +6868,7 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
     fireEvent.click(
       within(await openMaybe()).getByRole("button", { name: "Move Swamp to the deck" }),
     );
-    const move = await toastOf("Moved Swamp to the deck");
+    const move = await toastOf("Swamp moved to deck");
     await save();
     fireEvent.click(screen.getByRole("button", { name: "One more Swamp" }));
     fireEvent.click(within(move).getByRole("button", { name: "Undo" }));
@@ -6887,7 +6888,7 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
     expect(deckSize()).toBe("99 / 100 · 1 to go");
     const opened = await openMaybe();
     fireEvent.click(within(opened).getByRole("button", { name: "Move Sol Ring to the deck" }));
-    const toastEl = await toastOf("Moved Sol Ring to the deck");
+    const toastEl = await toastOf("Sol Ring moved to deck");
     expect(deckSize()).toBe("100 / 100 cards");
     expect(maybeTrigger().textContent).toBe("Maybe0");
     await save();
@@ -6944,6 +6945,8 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
         undo.focus();
         fireEvent.click(undo);
         expect(screen.getByText("Mana Vault restored · Sol Ring out")).toBeTruthy();
+        expect(screen.getByText("In · Mana Vault ×1")).toBeTruthy();
+        expect(screen.getByText("Out · Sol Ring ×1")).toBeTruthy();
         expect(deckSize()).toBe("99 / 100 · 1 to go");
         await save();
         expect(lastPut()).toContain("maybeboard:Sol Ring ×1");
@@ -7015,7 +7018,7 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
     const opened = await openMaybe();
     expect(maybeTrigger().textContent).toBe("Maybe2");
     fireEvent.click(within(opened).getByRole("button", { name: "Move Sol Ring to the deck" }));
-    await toastOf("Moved Sol Ring to the deck");
+    await toastOf("Sol Ring moved to deck");
     expect(deckSize()).toBe("100 / 100 cards");
     await save();
     expect(puts()).toBe(1);
@@ -7194,7 +7197,7 @@ describe("DeckEditor — Maybe (MAYBE-LIST)", () => {
     expect(within(sheet).queryByRole("button", { name: "Remove" })).toBeNull();
     expect(within(sheet).queryByRole("textbox", { name: "Add tag" })).toBeNull();
     fireEvent.click(within(sheet).getByRole("button", { name: "Move to deck" }));
-    await toastOf("Moved Sol Ring to the deck");
+    await toastOf("Sol Ring moved to deck");
     expect(deckSize()).toContain("100 / 100");
   });
 

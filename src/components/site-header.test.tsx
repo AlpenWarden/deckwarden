@@ -102,7 +102,7 @@ describe("SiteHeader", () => {
     );
     const word = within(mark).getByText("Deckwarden");
     expect(word.className).toBe(
-      "font-display text-lg font-semibold tracking-tight max-[360px]:hidden",
+      "font-display text-lg font-semibold tracking-tight @max-[22.5rem]/site:hidden",
     );
     // The link is named by its aria-label, so the hidden wordmark takes no name with it.
     expect(mark.getAttribute("aria-label")).toBe("Deckwarden");

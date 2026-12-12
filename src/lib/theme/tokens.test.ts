@@ -228,13 +228,17 @@ describe("theme tokens ↔ globals.css", () => {
     }
   });
 
-  it("the ring glow animates opacity and scale, never a filter (U2)", () => {
-    const frames = css.match(/@keyframes ring-glow \{([\s\S]*?)\n  \}/)?.[1] ?? "";
-    expect(frames).toContain("opacity:");
-    expect(frames).toContain("transform: scale(");
-    expect(frames).not.toContain("filter");
+  it("reserves the expressive beat for the verdict, with only transform and opacity keyframes", () => {
+    expect(css).not.toContain("ring-glow");
+    const layer = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: no-preference)"));
+    expect(layer).toContain("dw-seal 400ms var(--ease-settle-400)");
+    for (const name of ["move", "restore", "return", "square"]) {
+      expect(layer).toContain(`dw-${name} 250ms var(--ease-settle-250)`);
+    }
+    const frames = layer.slice(layer.indexOf("@keyframes dw-move"));
+    for (const [, key] of frames.matchAll(/([a-z-]+):/g))
+      expect(["opacity", "transform"]).toContain(key);
     expect(code).not.toContain("drop-shadow");
-    expect(css).toContain("--animate-ring-glow: ring-glow 400ms var(--ease-settle-400) 1 both;");
   });
 
   it("the reduced-motion exception: four surfaces fade 150 ms on opacity, nothing moves, nothing is un-positioned (U2, F7); the save slot changes at once", () => {

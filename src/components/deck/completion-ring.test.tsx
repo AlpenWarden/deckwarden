@@ -22,13 +22,11 @@ describe("CompletionRing", () => {
     expect(arc().getAttribute("class")).toContain("motion-safe:transition-");
   });
 
-  it("glows once at exactly the maximum", () => {
+  it("marks full size without an approval effect", () => {
     render(<CompletionRing value={100} max={100} />);
     const meter = screen.getByRole("meter");
     expect(meter.hasAttribute("data-full")).toBe(true);
-    const glow = meter.querySelector('[data-slot="completion-ring-glow"]')!;
-    expect(glow.className).toContain("motion-safe:animate-ring-glow");
-    expect(glow.className).toContain("opacity-0"); // invisible at rest and under reduced motion
+    expect(meter.querySelector('[data-slot="completion-ring-glow"]')).toBeNull();
     expect(arc().getAttribute("class")).toContain("stroke-accent-game");
   });
 

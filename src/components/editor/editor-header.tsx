@@ -9,9 +9,8 @@
  * Import, Autofill…, Fit my budget… (Y8), Export, Buy, History, Games… (Y9a)
  * — History and Games… only with a live deck, Games… only where the
  * adapter declares a journal; Autofill and Fit only where the adapter
- * declares them — and from `md` the keyboard-shortcut sheet, so `?` is
- * discoverable by mouse; a phone has no keyboard, LATER row 239). The
- * appearance menu that ended the row (it retired R1b's
+ * declares them — and the keyboard shortcuts sheet). The appearance
+ * menu that ended the row (it retired R1b's
  * AppearanceRow) is gone since 2026-10-17: the site header above carries the
  * one appearance control per page.
  *
@@ -239,11 +238,13 @@ export function EditorHeader({
         />
         <span
           data-slot="primary-slot"
-          className="ml-auto inline-flex shrink-0 justify-end md:min-w-16 lg:ml-0"
+          className="ml-auto inline-flex shrink-0 justify-end max-md:has-[button[data-keep]]:flex-1 md:min-w-16 lg:ml-0"
         >
           {onKeep ? (
             <Button
               size="sm"
+              data-keep=""
+              className="max-md:w-full"
               onClick={(e) => {
                 holdFocus(e.currentTarget);
                 onKeep();

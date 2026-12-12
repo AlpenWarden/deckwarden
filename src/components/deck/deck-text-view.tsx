@@ -314,6 +314,9 @@ export function DeckTextView({
                   className={cn(
                     "flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 text-left hover:underline",
                     editable && "pointer-coarse:self-stretch",
+                    badge &&
+                      editable &&
+                      "@max-[18rem]/list:row-start-1 @max-[18rem]/list:col-span-full pointer-coarse:min-h-11",
                     // A row with an action wraps on touch (below), so its first line
                     // holds no 44 px control: the name keeps the 44 px target itself.
                     rowAction && "pointer-coarse:min-h-11",

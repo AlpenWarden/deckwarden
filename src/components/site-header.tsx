@@ -55,7 +55,7 @@ import { AppearanceMenu } from "@/components/theme/appearance-menu";
 
 export function SiteHeader() {
   return (
-    <header className="border-b">
+    <header className="@container/site border-b">
       <div className="relative mx-auto flex h-14 w-full max-w-wide items-center gap-2 px-4 max-md:[&:has([data-search-open])>*]:invisible">
         <Link
           href="/"
@@ -63,7 +63,7 @@ export function SiteHeader() {
           className="group/mark focus-visible:ring-ring/50 mr-2 flex shrink-0 items-center gap-2 rounded-md outline-none focus-visible:ring-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center"
         >
           <BrandMark className="size-8 motion-safe:transition-transform motion-safe:duration-[120ms] motion-safe:group-hover/mark:-rotate-3" />
-          <span className="font-display text-lg font-semibold tracking-tight max-[360px]:hidden">
+          <span className="font-display text-lg font-semibold tracking-tight @max-[22.5rem]/site:hidden">
             Deckwarden
           </span>
         </Link>

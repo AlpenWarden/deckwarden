@@ -44,7 +44,7 @@ export const MAYBE_COPY = {
   swapInLabel: (name: string) => `Swap in ${name}…`,
   /** A Maybe tile's ×N badge, named for the list it counts. */
   countLabel: (qty: number) => `${qty} in Maybe`,
-  moved: (name: string, qty: number) => `Moved ${qty > 1 ? `${qty}× ` : ""}${name} to the deck`,
+  moved: (name: string, qty: number) => `${qty > 1 ? `${qty}× ` : ""}${name} moved to deck`,
   /** The Maybe row's remove, the card sheet's, and its toast. */
   remove: "Remove from Maybe",
   removeLabel: (name: string) => `Remove ${name} from Maybe`,

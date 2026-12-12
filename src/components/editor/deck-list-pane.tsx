@@ -148,6 +148,7 @@ import { TokensSection } from "@/components/deck/tokens-section";
 import { useTokenFill } from "@/components/deck/use-token-fill";
 import { GROUP_OPTIONS, Segmented, SORT_OPTIONS, VIEW_OPTIONS } from "@/components/deck/segmented";
 import { ValidationPanel } from "@/components/deck/validation-panel";
+import type { Moment } from "@/components/editor/edit-motion";
 import { PreconChangesLine } from "@/components/editor/precon-changes-line";
 import { PreconLine } from "@/components/editor/precon-line";
 import { EmptyState } from "@/components/empty-state";
@@ -184,6 +185,7 @@ interface DeckListPaneProps {
   adapter: GameAdapter;
   format: FormatDef;
   entries: EditorEntry[];
+  moment?: Moment | null;
   cards: ReadonlyMap<string, EditorCard>;
   issues: ValidationIssue[];
   analytics: AnalyticsBlock[];
@@ -272,6 +274,7 @@ interface DeckListPaneProps {
 }
 
 export function DeckListPane({
+  moment,
   adapter,
   format,
   entries,
@@ -334,8 +337,9 @@ export function DeckListPane({
   const [pop, setPop] = useState<{ key: string; nonce: number } | null>(null);
   if (prevEntries !== entries) {
     setPrevEntries(entries);
-    const key = singleQtyIncrease(prevEntries, entries);
-    if (key) setPop((p) => ({ key, nonce: (p?.nonce ?? 0) + 1 }));
+    const key =
+      moment?.kind === "edit" && issues.length > 0 && singleQtyIncrease(prevEntries, entries);
+    setPop((p) => (key ? { key, nonce: (p?.nonce ?? 0) + 1 } : null));
   }
 
   const persist = (next: {
@@ -602,11 +606,9 @@ export function DeckListPane({
         </div>
       </div>
 
-      {/* The status slot (U3a): the Warden or progress line, then the bracket
-          line — present and empty before a read — so neither arriving moves
-          the leader zone. */}
       <div data-slot="status-slot">
         <ValidationPanel
+          pointerEdit={moment?.signal}
           formatLabel={format.label}
           issues={issues}
           cards={cards}
@@ -789,7 +791,7 @@ export function DeckListPane({
           beyondPrecon={beyondPrecon}
           beyondLabel={beyondLabel}
           stickyHeaders
-          pop={pop}
+          pop={moment ? pop : null}
         />
       ) : (
         <DeckGridView

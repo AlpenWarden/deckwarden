@@ -2,7 +2,7 @@
  * The Warden approves (R3, F1): the zero-issue line is a status region with
  * the build-plan wording, the settle plays only on the false→true transition
  * — not on a mount at zero (the share page), not on unrelated re-renders —
- * and it plays again after issues return and clear once more.
+ * and later approvals remain still.
  */
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -18,9 +18,10 @@ const DECK_SIZE: ValidationIssue = {
   message: "Commander decks are exactly 100 cards (has 0).",
 };
 
-function panel(issues: ValidationIssue[]) {
+function panel(issues: ValidationIssue[], pointerEdit?: AbortSignal) {
   return (
     <ValidationPanel
+      pointerEdit={pointerEdit}
       formatLabel="Commander"
       issues={issues}
       cards={new Map()}
@@ -45,31 +46,37 @@ describe("ValidationPanel — the Warden line", () => {
     expect(screen.getByRole("button", { name: /1 problem/ })).toBeTruthy();
   });
 
-  it("settles once on the false→true transition and not on the next unrelated render", () => {
+  it("only the first pointer approval earns the seal and cancellation removes it", () => {
     const { rerender } = render(panel([DECK_SIZE]));
-    rerender(panel([]));
+    const signal = new AbortController().signal;
+    rerender(panel([], signal));
     const status = screen.getByRole("status");
     expect(status.hasAttribute("data-settled")).toBe(true);
-    expect(status.innerHTML).toContain("motion-safe:animate-dw-in");
-    expect(status.innerHTML).toContain("motion-safe:duration-400 motion-safe:ease-settle-400"); // the shield settles on the 400 slot
+    expect(status.querySelector(".dw-seal")).toBeTruthy();
+    expect(status.querySelector(".dw-final")).toBeTruthy();
     const mark = status.querySelector("svg");
     // An unrelated re-render (a name edit, a theme switch) keeps the same
     // nodes — nothing remounts, so nothing replays.
     rerender(panel([]));
     expect(screen.getByRole("status")).toBe(status);
     expect(status.querySelector("svg")).toBe(mark);
+    expect(status.querySelector(".dw-seal")).toBeNull();
+    rerender(panel([DECK_SIZE]));
+    rerender(panel([], new AbortController().signal));
+    expect(screen.getByRole("status").querySelector(".dw-seal")).toBeNull();
   });
 
-  it("plays again after issues return and clear", () => {
+  it("stays still on a keyboard approval, even if a later approval uses a pointer", () => {
     const { rerender } = render(panel([DECK_SIZE]));
     rerender(panel([]));
+    expect(screen.getByRole("status").hasAttribute("data-settled")).toBe(false);
     const first = screen.getByRole("status").querySelector("svg");
     rerender(panel([DECK_SIZE]));
     expect(screen.queryByRole("status")).toBeNull();
-    rerender(panel([]));
+    rerender(panel([], new AbortController().signal));
     const second = screen.getByRole("status").querySelector("svg");
     expect(second).not.toBe(first);
-    expect(screen.getByRole("status").hasAttribute("data-settled")).toBe(true);
+    expect(screen.getByRole("status").hasAttribute("data-settled")).toBe(false);
   });
 });
 

@@ -36,8 +36,7 @@
  * header above the root since 2026-10-17): each section is its own scroll
  * container, so the sticky search block and the sticky group headers stick
  * inside their pane everywhere, the document never scrolls under the bar,
- * and the site header stays put without being sticky. Two things ride the viewport's bottom edge from outside
- * this tree — the toast viewport and R2's credit chip — and both read
+ * and the site header stays put without being sticky. The root and toast viewport use
  * `--editor-bottom-inset` (the bar's height plus the safe-area inset below
  * `md`, 0 from it) to sit above the bar; the same class sets it on the
  * root and on the portaled toast viewport (EDITOR_BOTTOM_INSET_CLASS).
@@ -127,9 +126,6 @@ export const EDITOR_TOAST_VIEWPORT_CLASS = cn(
   "bottom-[calc(max(var(--editor-bottom-inset),var(--keyboard-inset,0px))_+_1rem)] z-60",
 );
 
-// pb-8: the last content of a pane can scroll clear of R2's credit chip
-// (28 px, bottom-left, over the pane's last rows) — the R2 block's observed
-// overlap; on phones the chip spans the whole pane width, so it matters.
 const SECTION_CLASS = "min-h-0 overflow-y-auto pb-8 text-base";
 
 const TRIGGER_CLASS =
@@ -155,7 +151,7 @@ export interface EditorLayoutProps {
   sheetTitle: string | null;
   /** The inspected card's id: a change while the sheet stays open re-targets it (U4b). */
   sheetKey: string | null;
-  /** R2's ambient layer — the LAST child, so its sticky credit row sits at the surface's end. */
+  /** R2's ambient layer — the LAST child, so its credit band sits at the surface's end. */
   ambient: ReactNode;
   activePane: EditorPane;
   onActivePaneChange: (pane: EditorPane) => void;

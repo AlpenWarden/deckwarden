@@ -66,6 +66,7 @@ interface ValidationPanelProps {
    * null or absent renders every issue as a problem (the share page).
    */
   progress?: string | null;
+  pointerEdit?: AbortSignal;
   /** Under the Warden line while the deck is approved (Y2b: the editor's "Share this deck"). */
   approvalAction?: ReactNode;
 }
@@ -86,26 +87,26 @@ export function ValidationPanel({
   onPreview,
   preview = false,
   progress = null,
+  pointerEdit,
   approvalAction,
 }: ValidationPanelProps) {
   const [open, setOpen] = useState(false);
   const zero = issues.length === 0;
-  // "Storing information from previous renders" (react.dev): the settle key
-  // bumps only when this render's `zero` flipped from false — so a mount at
-  // zero (share page) and every unrelated re-render leave it alone, and a
-  // fresh key remounts the mark so the one-shot animation plays again.
-  const [prevZero, setPrevZero] = useState(zero);
-  const [settleKey, setSettleKey] = useState(0);
-  if (prevZero !== zero) {
-    setPrevZero(zero);
-    if (zero) setSettleKey((k) => k + 1);
+  // The first legal list consumes the one opportunity, including an initial
+  // load or keyboard edit. A new issue or gesture drops the original signal.
+  const [approved, setApproved] = useState(zero);
+  const [first, setFirst] = useState<AbortSignal>();
+  if (zero && !approved) {
+    setApproved(true);
+    setFirst(pointerEdit);
   }
+  if (!zero && first) setFirst(undefined);
   // Progress (Y2a) leaves the problem list only when there is a line to say it.
   const problems = progress !== null ? issues.filter((i) => !isProgressIssue(i)) : issues;
   const { errors, warnings } = countIssues(problems);
 
   if (zero) {
-    const settle = settleKey > 0;
+    const settle = Boolean(first && first === pointerEdit);
     const line = (
       <p
         role="status"
@@ -113,19 +114,11 @@ export function ValidationPanel({
         data-settled={settle || undefined}
         className="type-caption mt-2 flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400"
       >
-        <BrandMark
-          key={settleKey}
-          variant="shield"
-          className={cn(
-            "size-4 shrink-0",
-            settle &&
-              "motion-safe:animate-dw-in [--dw-scale:0.5] motion-safe:duration-400 motion-safe:ease-settle-400",
-          )}
-        />
-        <span
-          key={`line-${settleKey}`}
-          className={settle ? "motion-safe:animate-dw-in" : undefined}
-        >
+        <span className="relative size-4 shrink-0">
+          {settle && <i aria-hidden className="dw-sleeve dw-final" />}
+          <BrandMark variant="shield" className={cn("relative size-4", settle && "dw-seal")} />
+        </span>
+        <span>
           The Warden approves this deck <span aria-hidden>✓</span>
         </span>
       </p>

@@ -230,6 +230,7 @@ import { ExportDialog, ImportDialog } from "@/components/editor/import-export";
 import { ChangesSheet, PreconChangesSheet } from "@/components/editor/precon-changes-sheet";
 import { RecommendationsPanel } from "@/components/editor/recommendations-panel";
 import { SearchPane, type SearchPaneHandle } from "@/components/editor/search-pane";
+import { useEditMotion, MoveNotice, type Moment } from "@/components/editor/edit-motion";
 import { SwapReceipt, type LastSwap } from "@/components/editor/swap-receipt";
 import { SwapInSheet, SwapSheet } from "@/components/editor/swap-sheet";
 import { TargetFitSheet, type TargetFitApply } from "@/components/editor/target-fit-sheet";
@@ -1051,17 +1052,21 @@ export function DeckEditor({
     return () => controller.abort();
   }, [initialDeckId, hydrate]);
 
+  const { moment, record, current: motionRef } = useEditMotion();
+  const activeMotion = moment?.entries === entries ? moment : null;
+
   /** Apply a pure edit result; returns the error (if any) for pane-local display. */
   const applyEdit = useCallback(
-    (result: EditResult): string | undefined => {
+    (result: EditResult, kind: Moment["kind"] = "edit"): string | undefined => {
       if (!result.error) {
+        record(result.entries, kind);
         entriesRef.current = result.entries;
         setEntries(result.entries);
         markDirty();
       }
       return result.error;
     },
-    [markDirty],
+    [markDirty, record],
   );
 
   const format = load.state === "ready" ? load.format : null;
@@ -1092,7 +1097,7 @@ export function DeckEditor({
   // Capture after the edit, while entriesRef already contains its result.
   // All entry points (including the swap receipt) share a single-use inverse.
   const undoFor = useCallback(
-    (before: EditorEntry[], label: string, restored?: () => void) => {
+    (before: EditorEntry[], label: string, restored?: () => void, reverse = false) => {
       const inverse = captureUndo(before, entriesRef.current);
       const origin = document.activeElement;
       let used = false;
@@ -1110,7 +1115,7 @@ export function DeckEditor({
           });
           return false;
         }
-        const error = applyEdit(inverse.restore(current, format));
+        const error = applyEdit(inverse.restore(current, format), reverse ? "reverse" : "edit");
         if (error) {
           toast.add({ title: "Couldn't undo: " + error + ".", type: "error", timeout: TOAST_MS });
           return false;
@@ -1135,6 +1140,31 @@ export function DeckEditor({
   // the user's gesture, so the software keyboard may open. "Add cards" and
   // "Choose commander / leader" come through here too.
   const focusAfterSwitchRef = useRef(false);
+  const roleFocus = useRef<string | null>(null);
+  const showLeader = useCallback(
+    (cardId: string) => {
+      if (tier !== "phone") return;
+      const focused = document.activeElement;
+      if (focused === searchRef.current?.element() || focused?.closest("#quick-add-results"))
+        roleFocus.current = cardId;
+      setActivePane("deck");
+    },
+    [tier],
+  );
+  useLayoutEffect(() => {
+    if (activePane !== "deck" || !roleFocus.current) return;
+    const id = roleFocus.current;
+    roleFocus.current = null;
+    if (
+      document.activeElement !== document.body &&
+      document.activeElement !== searchRef.current?.element()
+    )
+      return;
+    Array.from(document.querySelectorAll<HTMLElement>("[data-deck-card]"))
+      .find((el) => el.dataset.deckCard === id)
+      ?.focus();
+  }, [activePane, entries]);
+
   const focusSearch = useCallback(() => {
     if (tier === "phone" && activePane !== "search") {
       focusAfterSwitchRef.current = true;
@@ -1180,7 +1210,7 @@ export function DeckEditor({
   // removes) through applyEdit, so the next autosave PUTs it. Rejections go
   // back to the pane's live line instead; nothing announces twice. The
   // panels' adds keep their own notices (they announce there already).
-  const notify = useCallback((title: string, undo: () => void, description?: string) => {
+  const notify = useCallback((title: React.ReactNode, undo: () => void, description?: string) => {
     const id = toast.add({
       title,
       // A second line (AUTOFILL-TARGET: the target Add moved, and what its Undo leaves).
@@ -1271,12 +1301,12 @@ export function DeckEditor({
         // A leader add is a destination, not a step in a streak (P2.8b): a
         // phone returns to the Deck pane to show the result. Zone-based, so
         // OP's Leader button behaves the same; plain adds never switch.
-        if (tier === "phone") setActivePane("deck");
+        showLeader(card.id);
         return undefined;
       }
       const error = applyEdit(addCard(from, format, zoneId, card.id, qty));
       if (error) return error;
-      if (zone.isLeaderZone && tier === "phone") setActivePane("deck");
+      if (zone.isLeaderZone) showLeader(card.id);
       const limit = zone.isLeaderZone ? null : adapter.display.receiptLimit?.(card);
       const total = entriesRef.current.find((e) => e.cardId === card.id && e.zone === zoneId)?.qty;
       const copies = limit ? " · " + total + "/" + limit : "";
@@ -1288,7 +1318,7 @@ export function DeckEditor({
       );
       return undefined;
     },
-    [format, adapter, cards, applyEdit, undoFor, showCard, notify, tier],
+    [format, adapter, cards, applyEdit, undoFor, showCard, notify, showLeader],
   );
 
   // The saved-deck half of the browse round trip (W4, D3): apply ?leader=
@@ -1455,9 +1485,14 @@ export function DeckEditor({
       setCards((prev) => (prev.has(incoming.id) ? prev : new Map(prev).set(incoming.id, incoming)));
       if (quiet) setPreview(selected);
       else showCard(selected);
-      const undo = undoFor(before, incoming.name, () => {
-        setLastSwap((prev) => (prev?.undo === undo ? { ...prev, status: "restored" } : prev));
-      });
+      const undo = undoFor(
+        before,
+        incoming.name,
+        () => {
+          setLastSwap((prev) => (prev?.undo === undo ? { ...prev, status: "restored" } : prev));
+        },
+        true,
+      );
       const toastId = notify(
         `Swapped ${out.name} → ${incoming.name}`,
         undo,
@@ -1763,13 +1798,17 @@ export function DeckEditor({
         previousQty === 0 && row.printingId
           ? setPrinting(added.entries, cardId, row.printingId)
           : added.entries;
-      const error = applyEdit({ entries: next });
+      const error = applyEdit({ entries: next }, "move");
       if (error) return error;
       setPreview(card);
-      notify(MAYBE_COPY.moved(card.name, row.qty), undoFor(before, card.name));
+      const text = MAYBE_COPY.moved(card.name, row.qty);
+      notify(
+        motionRef.current ? <MoveNotice text={text} signal={motionRef.current.signal} /> : text,
+        undoFor(before, card.name),
+      );
       return undefined;
     },
-    [format, cards, applyEdit, undoFor, notify, swapInOn, atMax, openSwapIn],
+    [format, cards, applyEdit, undoFor, notify, swapInOn, atMax, openSwapIn, motionRef],
   );
 
   // ?autofill=1 (W9c): the hub CTA's latched sheet-open — ONCE, after any
@@ -3087,6 +3126,7 @@ export function DeckEditor({
       }
       deck={
         <DeckListPane
+          moment={activeMotion}
           adapter={load.adapter}
           format={load.format}
           entries={entries}
@@ -3133,7 +3173,15 @@ export function DeckEditor({
           preconChanges={preconDiff}
           onSeePreconChanges={openPreconChanges}
           beyondPrecon={preconBeyond}
-          swapReceipt={lastSwap && <SwapReceipt key={lastSwap.toastId} swap={lastSwap} />}
+          swapReceipt={
+            lastSwap && (
+              <SwapReceipt
+                reverse={activeMotion?.kind === "reverse"}
+                key={lastSwap.toastId}
+                swap={lastSwap}
+              />
+            )
+          }
           firstList={firstListDiff ? { changes: firstListDiff, words: firstListWords } : null}
           onSeeFirstListChanges={openFirstListChanges}
           beyondLabel={preconDiff ? undefined : firstListWords.mark}

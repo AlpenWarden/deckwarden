@@ -61,9 +61,10 @@ function SwapCopy({
   );
 }
 
-export function SwapReceipt({ swap }: { swap: LastSwap }) {
+export function SwapReceipt({ swap, reverse }: { swap: LastSwap; reverse?: boolean }) {
   const [open, setOpen] = useState(false);
   const { incoming, outgoing, status } = swap;
+  const copies = status === "restored" ? [outgoing, incoming] : [incoming, outgoing];
   return (
     <div data-slot="last-swap" className="mt-1 text-xs">
       <details onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -72,10 +73,11 @@ export function SwapReceipt({ swap }: { swap: LastSwap }) {
         </summary>
         {open && (
           <div className="rounded-lg border bg-card/70 px-3 pb-2">
-            <SwapCopy direction="In" copy={incoming} />
-            <div className="border-t">
-              <SwapCopy direction="Out" copy={outgoing} />
-            </div>
+            {copies.map((copy, i) => (
+              <div key={copy.card.id} className={i ? "border-t" : undefined}>
+                <SwapCopy direction={i ? "Out" : "In"} copy={copy} />
+              </div>
+            ))}
             {status === "ready" && (
               <Button data-undo-swap="" size="sm" variant="outline" onClick={() => swap.undo()}>
                 Undo swap
@@ -89,7 +91,18 @@ export function SwapReceipt({ swap }: { swap: LastSwap }) {
           </div>
         )}
       </details>
-      <p aria-live="polite">
+      <p aria-live="polite" className="flex items-center gap-2">
+        {status === "restored" && (
+          <span
+            aria-hidden
+            className="relative inline-block h-8 w-9 shrink-0"
+            data-restored=""
+            data-reverse={reverse || undefined}
+          >
+            <i className="dw-sleeve dw-restored" />
+            <i className="dw-sleeve dw-cut" />
+          </span>
+        )}
         {status === "restored" && `${outgoing.card.name} restored · ${incoming.card.name} out`}
       </p>
     </div>

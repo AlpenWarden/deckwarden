@@ -56,25 +56,6 @@
   --radius-xl: calc(var(--radius) * 1.4);
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-4xl: calc(var(--radius) * 2.6);
-  /* Completion ring glow (R3, F2; U2): one soft pulse in the game accent when
-     the count reaches the maximum — a halo ring of its own whose opacity and
-     scale animate (composited; the R3 keyframe animated filter: drop-shadow,
-     the editor trace's non-composited item). motion-safe only at the call
-     site; the reduced-motion backstop zeroes it anyway. */
-  --animate-ring-glow: ring-glow 400ms var(--ease-settle-400) 1 both;
-  @keyframes ring-glow {
-    0% {
-      opacity: 0;
-      transform: scale(1);
-    }
-    40% {
-      opacity: 0.45;
-    }
-    100% {
-      opacity: 0;
-      transform: scale(1.25);
-    }
-  }
   /* Own keyframes (U2, WAVE5.md D2): dw-in / dw-out replace tw-animate's
      enter / exit, which animate filter even at blur(0). Opacity and
      transform only, parameterised per site by --dw-opacity (0 = a fade),
@@ -1446,6 +1427,125 @@
       animation-range:
         0 1.5rem,
         calc(100% - 1.5rem) 100%;
+    }
+  }
+}
+
+/* Small marks only. Never animate a target, hitbox or actual card image. */
+.dw-sleeve {
+  position: absolute;
+  pointer-events: none;
+  width: 10px;
+  height: 14px;
+  border: 1px solid var(--gold);
+  border-radius: 2px;
+  background: var(--primary);
+  box-shadow: 1px 2px 2px #0003;
+}
+.dw-restored {
+  top: 0;
+  left: 4px;
+}
+.dw-cut {
+  bottom: 0;
+  right: 4px;
+  background: var(--muted);
+}
+[data-restored]::before {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px solid var(--border);
+}
+.dw-transfer,
+.dw-final {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dw-transfer {
+    position: fixed;
+    z-index: 70;
+    animation: dw-move 250ms var(--ease-settle-250) both;
+  }
+  [data-slot="toast-title"] .dw-transfer {
+    position: absolute;
+    right: 100%;
+    top: 0;
+    --dx: -22px;
+    --dy: 0px;
+  }
+  [data-reverse] .dw-restored {
+    animation: dw-restore 250ms var(--ease-settle-250) both;
+  }
+  [data-reverse] .dw-cut {
+    animation: dw-return 250ms var(--ease-settle-250) both;
+  }
+  .dw-final {
+    left: 3px;
+    top: 1px;
+    animation: dw-square 250ms var(--ease-settle-250) both;
+  }
+  .dw-seal {
+    animation: dw-seal 400ms var(--ease-settle-400) both;
+  }
+  @keyframes dw-move {
+    0% {
+      transform: translate(var(--dx), var(--dy)) rotate(6deg);
+      opacity: 1;
+    }
+    50% {
+      transform: translate(calc(var(--dx) * 0.5), calc(var(--dy) * 0.5 - 18px)) rotate(-6deg);
+      opacity: 1;
+    }
+    90% {
+      opacity: 1;
+    }
+    100% {
+      transform: translate(0, 0) rotate(0);
+      opacity: 0;
+    }
+  }
+  @keyframes dw-restore {
+    from {
+      transform: translate(18px, 18px) rotate(6deg);
+    }
+    50% {
+      transform: translate(9px, -9px) rotate(-6deg);
+    }
+    to {
+      transform: translate(0, 0);
+    }
+  }
+  @keyframes dw-return {
+    from {
+      transform: translate(-18px, -18px) rotate(-6deg);
+    }
+    50% {
+      transform: translate(-9px, 5px) rotate(6deg);
+    }
+    to {
+      transform: translate(0, 0);
+    }
+  }
+  @keyframes dw-square {
+    from {
+      transform: translateX(-6px) rotate(12deg);
+      opacity: 1;
+    }
+    to {
+      transform: translateX(0) rotate(0);
+      opacity: 0;
+    }
+  }
+  @keyframes dw-seal {
+    from {
+      transform: translateY(-6px) rotate(-12deg) scale(1.18);
+    }
+    78% {
+      transform: translateY(0) rotate(0) scale(0.95);
+    }
+    to {
+      transform: scale(1);
     }
   }
 }
